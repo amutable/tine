@@ -361,7 +361,7 @@ def _bump_ref(name: str, spec: dict[str, Any]) -> tuple[str, str] | None:
     return (previous[:12], commit[:12])
 
 
-def _commit(path: Path, updates: list[tuple[str, str, str]]) -> None:
+def _commit(path: Path, updates: list[tuple[str, str, str]], regenerated: list[Path]) -> None:
     """Commit the rewritten pins with a message itemizing each update.
 
     These are mechanical, machine-generated commits, so they are not signed off.
@@ -371,8 +371,12 @@ def _commit(path: Path, updates: list[tuple[str, str, str]]) -> None:
         for name, previous, new in updates
     )
     message = f"deps: bump pinned tool releases\n\n{body}\n"
+    # `git commit -- <path>` fails for a file that git does not track yet, such as a `bin/tine` that
+    # `tine init --bootstrap` wrote right before.
+    if regenerated:
+        subprocess.run(["git", "-C", str(path.parent), "add", "--", *map(str, regenerated)], check=True)
     subprocess.run(
-        ["git", "-C", str(path.parent), "commit", "--file=-", "--", path.name],
+        ["git", "-C", str(path.parent), "commit", "--file=-", "--", path.name, *map(str, regenerated)],
         input=message,
         encoding="utf-8",
         check=True,
@@ -410,7 +414,17 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     return args
 
 
-def main(path: Path, ty_config: Path | None, argv: list[str]) -> None:
+def main(
+    path: Path,
+    ty_config: Path | None,
+    argv: list[str],
+    regenerate: Callable[[list[str]], list[Path]] = lambda names: [],
+) -> None:
+    """Bump the pins in `path`.
+
+    `regenerate` gets the names of the moved pins once `path` is written, and returns the files it
+    rewrote, which `--commit` commits with `path`.
+    """
     args = _parse_args(argv)
     try:
         original = path.read_text(encoding="utf-8")
@@ -433,8 +447,9 @@ def main(path: Path, ty_config: Path | None, argv: list[str]) -> None:
         content = json.dumps(data, indent=2) + "\n"
         if content != original:
             atomic_write_text(path, content)
+        regenerated = regenerate([name for name, _, _ in updates])
         if args.commit and updates:
-            _commit(path, updates)
+            _commit(path, updates, regenerated)
     except (
         OSError,
         ValueError,

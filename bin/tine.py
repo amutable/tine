@@ -70,6 +70,9 @@ VCS_IGNORES = ("**/.git", "**/.jj", "**/.hg", "**/.svn")
 
 PINS = "tine.lock.json"
 BOOTSTRAP_SOURCE = "bin/bootstrap.py"
+# Every version of `bin/bootstrap.py` contains this line. A `bin/tine` without it is a command of the
+# project's own, which `tine bump` leaves alone.
+BOOTSTRAP_MARKER = "`tine init --bootstrap` copies this file into a project as `bin/tine`"
 
 # Buck-visible version fields need a plain section which `audit config` can address. `[buck2]` is
 # Buck2's own, while tine's Buck pin overrides live in the separate TOML configuration.
@@ -2201,6 +2204,29 @@ def cache_status_command(root: Path, arguments: list[str]) -> None:
     cache_shim.status(configured)
 
 
+def regenerate_bootstrap(root: Path, moved: list[str]) -> list[Path]:
+    """Rewrite the project's `bin/tine` and `.buckconfig` with the tine that `moved` pins, if it moved.
+
+    Return the files that it rewrote.
+    """
+    import subprocess
+
+    command = config_path(root).parent / COMMAND
+    try:
+        bootstrap = CELL in moved and BOOTSTRAP_MARKER in command.read_text(encoding="utf-8")
+    except OSError:
+        bootstrap = False
+    if not bootstrap:
+        return []
+    # The new tine can contain another `bin/bootstrap.py` and render another `.buckconfig`. The new
+    # tine therefore writes `bin/tine` and `.buckconfig`. `bin/tine` moves the checkout to the new pin
+    # before it runs anything.
+    subprocess.run([command, "init", "--bootstrap"], cwd=root, check=True)
+    # Every `tine buck` command rewrites `.buckconfig` first.
+    subprocess.run([command, "buck", "root"], cwd=root, stdout=subprocess.DEVNULL, check=True)
+    return [command, root / ".buckconfig"]
+
+
 def bump_command(root: Path, arguments: list[str]) -> None:
     """Update the pins in this project's tine.lock.json."""
     # The pin format can differ between tine checkouts, so the bin/tine of the project's tine cell runs bump.
@@ -2212,7 +2238,12 @@ def bump_command(root: Path, arguments: list[str]) -> None:
     ty_config = next(
         (root / name for name in ("ty.toml", "pyproject.toml") if (root / name).is_file()), None
     )
-    bump.main(config_path(root).parent / PINS, ty_config, arguments)
+    bump.main(
+        config_path(root).parent / PINS,
+        ty_config,
+        arguments,
+        lambda moved: regenerate_bootstrap(root, moved),
+    )
 
 
 def usage(configured: dict[str, ProjectCommand]) -> str:
