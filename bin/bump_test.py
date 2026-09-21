@@ -12,6 +12,7 @@ import contextlib
 import http.client
 import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -96,6 +97,38 @@ class GitPin(unittest.TestCase):
         data.write_text(json.dumps({"hello": self.pin()}))
         bump.main(data, None, ["--all"])
         self.assertEqual(json.loads(data.read_text())["hello"]["commit"], self.head)
+
+    def test_commits_what_regenerate_rewrote_with_the_pins(self) -> None:
+        # A project rewrites files that depend on a moved pin. Check that `regenerate` gets the names of
+        # the moved pins, and that `--commit` commits the files it returns in the same commit, including
+        # a file that git does not track yet.
+        project = self.root / "project"
+        git(self.root, "init", "--quiet", str(project))
+        data = project / "pins.json"
+        data.write_text(json.dumps({"hello": self.pin()}))
+        generated = project / "generated"
+        generated.write_text("old\n")
+        git(project, "add", "--all")
+        git(project, "commit", "--quiet", "--message=start")
+
+        def regenerate(moved: list[str]) -> list[Path]:
+            self.assertEqual(moved, ["hello"])
+            generated.write_text("new\n")
+            (project / "untracked").write_text("new\n")
+            return [generated, project / "untracked"]
+
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GIT_AUTHOR_NAME": "t",
+                "GIT_AUTHOR_EMAIL": "t@e.st",
+                "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@e.st",
+            },
+        ):
+            bump.main(data, None, ["--all", "--commit"], regenerate)
+        self.assertEqual(git(project, "status", "--porcelain"), "")
+        self.assertEqual(git(project, "show", "--name-only", "--format="), "generated\npins.json\nuntracked")
 
 
 class ReleasePin(unittest.TestCase):

@@ -118,7 +118,9 @@ bin/tine buck build //packages/...
 
 The first run of `bin/tine` clones the pinned commit into `tine/`. `init --bootstrap` lists `/tine/` in the
 `.gitignore` that it writes, and asks you to add it to a `.gitignore` that exists. `tine bump --tool tine`
-moves the pin to the newest commit of the branch it follows, and so does `tine bump --all`.
+moves the pin to the newest commit of the branch it follows, and so does `tine bump --all`. Each of them also
+rewrites `bin/tine` and `.buckconfig` with the newly pinned tine, and `--commit` commits the two files with
+the pin.
 
 Every run of `bin/tine` moves the checkout to the pinned commit, as long as the checkout is still at the
 commit that `bin/tine` checked out last. A checkout on a branch, with commits of your own or with

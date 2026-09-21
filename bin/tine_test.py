@@ -3086,6 +3086,55 @@ class TestInitBootstrap(RepositoryTestCase):
         self.assertFalse((self.into / tine.COMMAND).is_symlink())
 
 
+class TestRegenerateBootstrap(unittest.TestCase):
+    """A bump of the `tine` pin rewrites `bin/tine` and `.buckconfig` with the tine it moves to."""
+
+    @override
+    def setUp(self) -> None:
+        self.root = scratch(self, "tine-test-project.")
+        # A bin/tine that records the arguments of each run in `runs`.
+        self.runs = self.root / "runs"
+        self.command = self.root / tine.COMMAND
+        self.command.parent.mkdir()
+        self.command.write_text(f'#!/bin/sh\n# {tine.BOOTSTRAP_MARKER}\necho "$*" >> {self.runs}\n')
+        self.command.chmod(0o755)
+
+    def regenerate(self, moved: list[str]) -> tuple[list[Path], list[str]]:
+        rewritten = tine.regenerate_bootstrap(self.root, moved)
+        runs = self.runs.read_text().splitlines() if self.runs.exists() else []
+        return rewritten, runs
+
+    def test_the_bootstrap_script_contains_the_marker(self) -> None:
+        # `tine bump` only rewrites a bin/tine that contains the marker. Check that the script that
+        # `init --bootstrap` copies into a project contains it.
+        source = Path(tine.__file__).parent / "bootstrap.py"
+        self.assertIn(tine.BOOTSTRAP_MARKER, source.read_text())
+
+    def test_a_moved_pin_rewrites_the_command_and_the_buckconfig(self) -> None:
+        # The new tine writes bin/tine and .buckconfig.
+        rewritten, runs = self.regenerate(["ruff", "tine"])
+        self.assertEqual(rewritten, [self.command, self.root / ".buckconfig"])
+        self.assertEqual(runs, ["init --bootstrap", "buck root"])
+
+    def test_a_project_that_keeps_its_configuration_in_tine(self) -> None:
+        # With tine.toml in tine/, bin/tine and the pin are in tine/ and the checkout is tine/tine/.
+        config = self.root / tine.CONFIG_DIR
+        (config / "bin").mkdir(parents=True)
+        (config / tine.CONFIG).write_text("")
+        self.command.rename(config / tine.COMMAND)
+        self.command = config / tine.COMMAND
+        rewritten, runs = self.regenerate(["tine"])
+        self.assertEqual(rewritten, [self.command, self.root / ".buckconfig"])
+        self.assertEqual(runs, ["init --bootstrap", "buck root"])
+
+    def test_other_pins_and_other_commands_are_left_alone(self) -> None:
+        # Only a moved tine pin can change bin/tine and .buckconfig. A bin/tine that is no copy of
+        # bin/bootstrap.py belongs to the project and stays as it is.
+        self.assertEqual(self.regenerate(["ruff"]), ([], []))
+        self.command.write_text(f'#!/bin/sh\necho "$*" >> {self.runs}\n')
+        self.assertEqual(self.regenerate(["tine"]), ([], []))
+
+
 class TestGitExcludes(RepositoryTestCase):
     """What a `.gitignore` this command may not write says, said where only the checkout reads it."""
 
@@ -3642,17 +3691,21 @@ class TestMain(unittest.TestCase):
 
     def test_bump_reads_the_pins_next_to_the_configuration(self) -> None:
         # A project with tine.toml in tine/ keeps tine.lock.json in tine/ as well. Check that bump
-        # updates that file.
+        # updates that file, and that a moved pin reaches regenerate_bootstrap().
         root = scratch(self)
         (root / tine.CONFIG_DIR).mkdir()
         (root / tine.CONFIG_DIR / tine.CONFIG).write_text("")
         with (
             unittest.mock.patch.object(tine, "project_root", return_value=root),
             unittest.mock.patch.object(tine, "prepare_buck"),
+            unittest.mock.patch.object(tine, "regenerate_bootstrap", return_value=[]) as regenerate,
             unittest.mock.patch("bump.main") as main,
         ):
             tine.main(["bump", "--all"])
-        self.assertEqual(main.call_args.args[0], root / tine.CONFIG_DIR / tine.PINS)
+            path, _, _, callback = main.call_args.args
+            callback(["tine"])
+        self.assertEqual(path, root / tine.CONFIG_DIR / tine.PINS)
+        regenerate.assert_called_once_with(root, ["tine"])
 
     def test_no_such_command(self) -> None:
         with self.assertRaisesRegex(SystemExit, "no such command: nope"):
