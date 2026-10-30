@@ -172,11 +172,13 @@ python.test(
     deps = ["//:util"],
 )
 
-# Debian testing has no gh package, so setup-deploy-key runs GitHub's own build of gh in every box.
+# Debian testing has no gh package, so :setup-deploy-key runs GitHub's own build of gh. //github:pull-request runs it as
+# well, so that the gh that opens pull requests changes with this pin rather than with the runner image.
 http.tool(
     name = "gh",
     path = "bin/gh",
     spec = _pins["gh"],
+    visibility = ["//github/..."],
 )
 
 # setup-deploy-key gets its own box, as it runs rarely.
