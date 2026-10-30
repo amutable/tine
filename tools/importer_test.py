@@ -882,7 +882,7 @@ class DownstreamPackages(PackagesTestCase):
         """A local edit that collides with an upstream change
 
         It is committed with conflict markers, with a CONFLICT: subject, and the verb
-        exits with EXIT_CONFLICT (the update bot opens a draft PR).
+        exits with EXIT_CONFLICT (pull_request.py then opens a draft PR).
         """
         rel = "packages/fedora/rawhide/bbb"
         b1 = self.commit("bbb", "rawhide", "1.0", "1", "Update to 1.0")

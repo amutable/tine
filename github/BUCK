@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
+# SPDX-License-Identifier: MPL-2.0
+
+"""The scripts of the GitHub workflows that open pull requests for pin bumps and catalog refreshes."""
+
+load("//python:defs.bzl", "python")
+
+# PUBLIC: the bump and refresh-catalog workflows run it, in tine and in consuming projects. A runner
+# invokes it as a plain script with the host python, before Buck has fetched anything. This target
+# type checks it.
+python.binary(
+    name = "workflow",
+    main = "pull_request.py",
+    visibility = ["PUBLIC"],
+)

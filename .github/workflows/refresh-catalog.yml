@@ -33,7 +33,7 @@ jobs:
 
       - name: Refresh the catalog
         run: |
-          python3 tools/bot_pr.py --name refresh-catalog \
+          python3 github/pull_request.py --name refresh-catalog \
               --label-description 'automatic catalog refreshes' \
               --command 'bin/tine buck run tine//tools:refresh-catalog -- --advance --commit' \
               --repo '${{ github.repository }}' \

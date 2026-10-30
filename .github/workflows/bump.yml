@@ -32,7 +32,7 @@ jobs:
 
       - name: Bump the pinned tool releases
         run: |
-          python3 tools/bot_pr.py --name bump \
+          python3 github/pull_request.py --name bump \
               --label-description 'automatic version bumps' \
               --command 'bin/tine bump --all --commit' \
               --repo '${{ github.repository }}' \
