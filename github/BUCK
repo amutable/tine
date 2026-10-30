@@ -34,6 +34,22 @@ command_alias(
     visibility = ["PUBLIC"],
 )
 
+# `--update` only rewrites the copied workflows and runs no tool from tools.box. A driver without a box keeps
+# `tine bump` from building tools.box when it moves the tine pin.
+python.binary(
+    name = "update-workflows-driver",
+    main = "configure.py",
+    deps = ["//:util"],
+)
+
+# PUBLIC: `tine bump` runs it in a consuming project after it moves the tine pin.
+command_alias(
+    name = "update-workflows",
+    args = ["--update"],
+    exe = ":update-workflows-driver",
+    visibility = ["PUBLIC"],
+)
+
 python.test(
     name = "configure-test",
     box = "//tools:dev.box",

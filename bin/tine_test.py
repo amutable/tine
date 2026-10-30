@@ -3089,7 +3089,7 @@ class TestInitBootstrap(RepositoryTestCase):
 
 
 class TestRegenerateBootstrap(unittest.TestCase):
-    """A bump of the `tine` pin rewrites `bin/tine` and `.buckconfig` with the tine it moves to."""
+    """A bump of the `tine` pin rewrites `bin/tine`, `.buckconfig` and workflows with the new tine."""
 
     @override
     def setUp(self) -> None:
@@ -3116,7 +3116,7 @@ class TestRegenerateBootstrap(unittest.TestCase):
         # The new tine writes bin/tine and .buckconfig.
         rewritten, runs = self.regenerate(["ruff", "tine"])
         self.assertEqual(rewritten, [self.command, self.root / ".buckconfig"])
-        self.assertEqual(runs, ["init --bootstrap", "buck root"])
+        self.assertEqual(runs, ["init --bootstrap", "buck run tine//github:update-workflows"])
 
     def test_a_project_that_keeps_its_configuration_in_tine(self) -> None:
         # With tine.toml in tine/, bin/tine and the pin are in tine/ and the checkout is tine/tine/.
@@ -3127,7 +3127,19 @@ class TestRegenerateBootstrap(unittest.TestCase):
         self.command = config / tine.COMMAND
         rewritten, runs = self.regenerate(["tine"])
         self.assertEqual(rewritten, [self.command, self.root / ".buckconfig"])
-        self.assertEqual(runs, ["init --bootstrap", "buck root"])
+        self.assertEqual(runs, ["init --bootstrap", "buck run tine//github:update-workflows"])
+
+    def test_the_workflows_that_the_update_rewrites_are_returned(self) -> None:
+        # The update-workflows run of the new tine rewrites a copy of a workflow. Check that the copy is
+        # returned for the commit, and that a workflow that stays the same is not.
+        workflows = self.root / ".github" / "workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "bump.yml").write_text("old\n")
+        (workflows / "ours.yml").write_text("ours\n")
+        with self.command.open("a") as stream:
+            stream.write(f'if [ "$1" = buck ]; then echo new > {workflows / "bump.yml"}; fi\n')
+        rewritten, _ = self.regenerate(["tine"])
+        self.assertEqual(rewritten, [self.command, self.root / ".buckconfig", workflows / "bump.yml"])
 
     def test_other_pins_and_other_commands_are_left_alone(self) -> None:
         # Only a moved tine pin can change bin/tine and .buckconfig. A bin/tine that is no copy of

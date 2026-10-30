@@ -171,6 +171,42 @@ checkout itself, tine ignores the `tine.toml` in it.
 Image versions can be derived from the project's Git history; see
 [images.md](docs/user/images.md#image-versioning).
 
+### Pull requests for pin bumps and catalog refreshes
+
+`tine//github:configure` writes GitHub workflows that update the project's pins and catalog
+every Sunday and open a pull request with the result. The workflows need a project that pins tine with
+[`init --bootstrap`](#pinning-tine-without-a-submodule), because they run the project's `bin/tine` to
+clone the pinned tine on a fresh runner. They also wait for the pull request's CI to start, so the project
+needs a workflow that runs on `pull_request`.
+
+Run the command once. It also sets up the deploy key that the workflows push with, so it needs a `gh`
+login with admin rights on the repository:
+
+```sh
+bin/tine buck run tine//github:configure
+```
+
+The command copies tine's own `.github/workflows/bump.yml` into the project, and its
+`.github/workflows/refresh-catalog.yml` if `tine.toml` declares a `catalog` cell of its own. Each copy
+starts with an `@generated` line. When `tine bump` moves the tine pin, it rewrites the copies that start
+with that line. It writes no missing workflow, so you can delete a workflow that you don't want. To change
+a copy, for example to add a step that sets up credentials for private repositories, delete its
+`@generated` line first. tine then leaves the file alone, and you update it by hand. `tine//github:configure`
+also leaves alone an existing workflow file without that line, so delete workflows that you copied from
+tine by hand before you run it. The refresh workflow refreshes the `catalog` cell. If the project locks
+boxes in another package, add the package to the `refresh-catalog` command in the copied workflow and
+delete its `@generated` line.
+
+A second run keeps the deploy key if the repository still has the key and the `DEPLOY_KEY` secret of the
+`self` environment, and adds a new key otherwise. To replace the key, pass `--rotate-deploy-key`:
+
+```sh
+bin/tine buck run tine//github:configure -- --rotate-deploy-key
+```
+
+While a pull request or a failure issue that a workflow opened is still open, the next runs of that
+workflow do nothing.
+
 ### Entry point
 
 The entry point is [`bin/tine`](bin/tine). For Buck commands and completion, an existing `tine` on `PATH`
