@@ -31,9 +31,9 @@ jobs:
         uses: ./.github/actions/gh-runner-setup
 
       - name: Bump the pinned tool releases
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 github/pull_request.py --name bump \
+          bin/tine buck run tine//github:pull-request -- --name bump \
               --label-description 'automatic version bumps' \
-              --command 'bin/tine bump --all --commit' \
-              --repo '${{ github.repository }}' \
-              --token '${{ github.token }}'
+              --command 'bin/tine bump --all --commit'

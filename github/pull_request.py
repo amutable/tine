@@ -11,13 +11,14 @@ label is open, this does nothing.
  - Otherwise, open a regular PR and exit zero.
 
 It pushes to origin with the deploy key of tools/setup_deploy_key.py (so that CI starts), and opens the
-pull request with the given token (usually the default GITHUB_TOKEN).
+pull request with the token in GH_TOKEN (usually the default GITHUB_TOKEN).
 
 Everything a workflow decides is an option, so that `--help` is the whole contract. The rest comes from
-what Actions sets around the run: GITHUB_SERVER_URL and GITHUB_RUN_ID to link back to it, and
-GITHUB_REF_NAME as the branch the pull request goes against.
+what Actions sets around the run: GITHUB_REPOSITORY as the repository to work on, GITHUB_SERVER_URL and
+GITHUB_RUN_ID to link back to it, and GITHUB_REF_NAME as the branch the pull request goes against. The
+workflow sets GH_TOKEN, which gh reads.
 
-Needs only git, gh and a host python: it runs before the project's build system has fetched anything.
+`tine//github:pull-request` runs it with the pinned gh. git comes from the host.
 """
 
 import argparse
@@ -48,8 +49,12 @@ def git(*args: str) -> str:
     return _output(["git", *args])
 
 
+# main() replaces this with the gh that --gh names.
+GH = "gh"
+
+
 def gh(*args: str) -> str:
-    return _output(["gh", *args])
+    return _output([GH, *args])
 
 
 def run_url(repository: str) -> str:
@@ -151,13 +156,15 @@ def main() -> None:
         metavar="TEXT",
         help="draft PR description if --command fails after committing (default: name its exit status)",
     )
-    parser.add_argument("--repo", required=True, metavar="OWNER/REPO", help="the repository to work on")
-    parser.add_argument("--token", required=True, help="token to reach the repository with")
+    parser.add_argument("--gh", required=True, help="the gh program to run")
     args = parser.parse_args()
 
-    # gh reads both of these from the environment, so put them there once for every child below.
-    os.environ["GH_TOKEN"] = args.token
-    os.environ["GH_REPO"] = args.repo
+    global GH
+    GH = args.gh
+
+    repository = os.environ["GITHUB_REPOSITORY"]
+    # gh reads the repository from the environment, so put it there once for every child below.
+    os.environ["GH_REPO"] = repository
 
     label = f"bot-{args.name}"
     ensure_label(label, args.label_description)
@@ -170,13 +177,13 @@ def main() -> None:
         # failing - a missing variable, a gh that cannot talk to the API - is this driver or its
         # workflow being wrong, and belongs in a traceback rather than in an issue.
         if status:
-            print(f"::notice::opened {report_failure(args.name, label, args.repo)}")
+            print(f"::notice::opened {report_failure(args.name, label, repository)}")
             raise SystemExit(status)
         print(f"::notice::{args.name} found nothing to change")
         return
 
     note = (args.command_fail_note or f"The command failed with exit status {status}.") if status else ""
-    pull_request = open_pull_request(args.name, label, before, args.repo, note)
+    pull_request = open_pull_request(args.name, label, before, repository, note)
     # A draft is a run that went wrong, so it is worth an annotation rather than a line in a log.
     kind = "::warning::opened draft" if note else "::notice::opened"
     print(f"{kind} #{pull_request}")

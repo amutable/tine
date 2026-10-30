@@ -5,11 +5,15 @@
 
 load("//python:defs.bzl", "python")
 
-# PUBLIC: the bump and refresh-catalog workflows run it, in tine and in consuming projects. A runner
-# invokes it as a plain script with the host python, before Buck has fetched anything. This target
-# type checks it.
 python.binary(
-    name = "workflow",
+    name = "pull-request-driver",
     main = "pull_request.py",
+)
+
+# PUBLIC: the bump and refresh-catalog workflows run it, in tine and in consuming projects.
+command_alias(
+    name = "pull-request",
+    args = ["--gh", "$(location_exec //tools:gh)"],
+    exe = ":pull-request-driver",
     visibility = ["PUBLIC"],
 )

@@ -32,9 +32,9 @@ jobs:
         uses: ./.github/actions/gh-runner-setup
 
       - name: Refresh the catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 github/pull_request.py --name refresh-catalog \
+          bin/tine buck run tine//github:pull-request -- --name refresh-catalog \
               --label-description 'automatic catalog refreshes' \
-              --command 'bin/tine buck run tine//tools:refresh-catalog -- --advance --commit' \
-              --repo '${{ github.repository }}' \
-              --token '${{ github.token }}'
+              --command 'bin/tine buck run tine//tools:refresh-catalog -- --advance --commit'
