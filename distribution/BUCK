@@ -123,6 +123,7 @@ box.new(
             "arch": [
                 # cryptsetup contains veritysetup.
                 "cryptsetup",
+                "git",
                 # kmod contains depmod, which image.ops.depmod() runs against the image. The uki driver
                 # resolves module dependencies through libkmod, which kmod contains as well.
                 "kmod",
@@ -141,6 +142,7 @@ box.new(
             ],
             "debian": [
                 "cryptsetup-bin",
+                "git",
                 # kmod contains depmod, which image.ops.depmod() runs against the image.
                 "kmod",
                 # kmod/kmod.py loads libkmod.so.2 with dlopen(), and no package in this list depends on it.
@@ -166,6 +168,7 @@ box.new(
                 "udev",
             ],
             "fedora": [
+                "git-core",
                 # kmod contains depmod, which image.ops.depmod() runs against the image.
                 "kmod",
                 # The uki driver resolves module dependencies through libkmod.
