@@ -172,15 +172,6 @@ python.test(
     deps = ["//:util"],
 )
 
-# PUBLIC: CI's automatic changes (.github/workflows/bump.yml, used by consuming project as well). A
-# runner invokes it as a plain script with the host python, before Buck has fetched anything;
-# this target is what type checks it.
-python.binary(
-    name = "bot-pr",
-    main = "bot_pr.py",
-    visibility = ["PUBLIC"],
-)
-
 # Debian testing has no gh package, so setup-deploy-key runs GitHub's own build of gh in every box.
 http.tool(
     name = "gh",

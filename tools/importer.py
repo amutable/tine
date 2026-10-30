@@ -61,8 +61,8 @@ def _root() -> Path:
 WORKTREE = _root() / ".upstream-rpm" if ROOT else None  # persistent checkout of the upstream-rpm branch
 
 # Exit code for "conflicts committed with markers" (update/update-all): distinct from generic
-# failures (1) and argparse usage errors (2), so that bot_pr.py --draft-exit can tell an expected
-# conflict apart from a crash.
+# failures (1) and argparse usage errors (2), so that a caller can tell an expected conflict
+# apart from a crash.
 EXIT_CONFLICT = 3
 
 # arches we build for -- srcpkg.json records each one's (arch-conditional) static BuildRequires.

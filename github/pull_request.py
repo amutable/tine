@@ -30,7 +30,7 @@ from pathlib import Path
 # happened to leave the working directory.
 ROOT = Path(os.environ.get("GITHUB_WORKSPACE", ".")).resolve()
 
-# The identity the bot's commits show.
+# The identity of the commits that this script makes.
 AUTHOR = ("github-actions[bot]", "noreply@amutable.com")
 
 
@@ -98,7 +98,7 @@ def start_ci(name: str) -> None:
     deadline = time.monotonic() + 300
     while not int(gh("api", runs, "--jq", ".total_count")):
         if time.monotonic() > deadline:
-            raise SystemExit(f"bot_pr: no pull_request run for {pushed} after 5 minutes")
+            raise SystemExit(f"pull_request: no pull_request run for {pushed} after 5 minutes")
         time.sleep(5)
 
     # needs to change something to get a different SHA, so bump commit time
