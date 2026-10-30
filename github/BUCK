@@ -17,3 +17,26 @@ command_alias(
     exe = ":pull-request-driver",
     visibility = ["PUBLIC"],
 )
+
+python.binary(
+    name = "configure-driver",
+    box = "tine//distribution:tools.box",
+    main = "configure.py",
+    deps = ["//:util"],
+)
+
+# PUBLIC: run by a repository admin in a consuming project, and in tine to set up its deploy key. The driver
+# runs relaxed, so it uses the host's gh login.
+command_alias(
+    name = "configure",
+    args = ["--gh", "$(location_exec //tools:gh)"],
+    exe = ":configure-driver",
+    visibility = ["PUBLIC"],
+)
+
+python.test(
+    name = "configure-test",
+    box = "//tools:dev.box",
+    srcs = ["configure.py", "configure_test.py"],
+    deps = ["//:util"],
+)

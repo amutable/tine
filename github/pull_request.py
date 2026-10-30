@@ -10,7 +10,7 @@ label is open, this does nothing.
  - If the command fails after committing, open a draft PR with a note, and pass on the failing exit code.
  - Otherwise, open a regular PR and exit zero.
 
-It pushes to origin with the deploy key of tools/setup_deploy_key.py (so that CI starts), and opens the
+It pushes to origin with the deploy key of github/configure.py (so that CI starts), and opens the
 pull request with the token in GH_TOKEN (usually the default GITHUB_TOKEN).
 
 Everything a workflow decides is an option, so that `--help` is the whole contract. The rest comes from

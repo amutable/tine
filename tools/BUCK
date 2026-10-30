@@ -102,7 +102,6 @@ box.new(
     + distribution.select({
         "arch": [
             "diffutils",
-            "git",
             "gnupg",
             "sequoia-sqv",
             "tar",
@@ -110,7 +109,6 @@ box.new(
         ],
         "debian": [
             "fdisk",
-            "git",
             "gnupg",
             # The tools box resolves awk to mawk, and the dev box installs gawk too. Without mawk in
             # this list, the dev box resolves awk to gawk alone and can't layer over the tools box.
@@ -120,7 +118,6 @@ box.new(
         "fedora": [
             # `importer srpm` runs dist-git-client.
             "dist-git-client",
-            "git-core",
             "gnupg2",
             "python3-createrepo_c",
             "python3-libdnf5",
@@ -172,41 +169,14 @@ python.test(
     deps = ["//:util"],
 )
 
-# Debian testing has no gh package, so :setup-deploy-key runs GitHub's own build of gh. //github:pull-request runs it as
-# well, so that the gh that opens pull requests changes with this pin rather than with the runner image.
+# Debian testing has no gh package, so //github:configure runs GitHub's own build of gh. //github:pull-request
+# runs it as well, so that the gh that opens pull requests changes with this pin rather than with the runner
+# image.
 http.tool(
     name = "gh",
     path = "bin/gh",
     spec = _pins["gh"],
     visibility = ["//github/..."],
-)
-
-# setup-deploy-key gets its own box, as it runs rarely.
-box.new(
-    name = "deploy-key.box",
-    # gh runs git to find the repository of the checkout, and it verifies GitHub's certificate against the
-    # box's CA certificates. The openssh packages contain ssh-keygen.
-    packages = ["ca-certificates"]
-    + distribution.select({
-        "arch": ["git", "openssh"],
-        "debian": ["git", "openssh-client"],
-        "fedora": ["git-core", "openssh-clients"],
-    }),
-    release = _RELEASE,
-)
-
-python.binary(
-    name = "setup-deploy-key-driver",
-    box = ":deploy-key.box",
-    main = "setup_deploy_key.py",
-)
-
-# PUBLIC: run by repository admin once. Relaxed, it uses the host's gh login and checkout.
-command_alias(
-    name = "setup-deploy-key",
-    args = ["--gh", "$(location_exec :gh)"],
-    exe = ":setup-deploy-key-driver",
-    visibility = ["PUBLIC"],
 )
 
 # The AWS tools are big and rarely needed, so they get a box of their own. A disk's AMI subtarget writes and
