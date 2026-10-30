@@ -2219,7 +2219,7 @@ def cache_status_command(root: Path, arguments: list[str]) -> None:
 
 
 def regenerate_bootstrap(root: Path, moved: list[str]) -> list[Path]:
-    """Rewrite the project's `bin/tine` and `.buckconfig` with the tine that `moved` pins, if it moved.
+    """Rewrite `bin/tine`, `.buckconfig` and the workflows with the tine that `moved` pins, if it moved.
 
     Return the files that it rewrote.
     """
@@ -2236,9 +2236,12 @@ def regenerate_bootstrap(root: Path, moved: list[str]) -> list[Path]:
     # tine therefore writes `bin/tine` and `.buckconfig`. `bin/tine` moves the checkout to the new pin
     # before it runs anything.
     subprocess.run([command, "init", "--bootstrap"], cwd=root, check=True)
-    # Every `tine buck` command rewrites `.buckconfig` first.
-    subprocess.run([command, "buck", "root"], cwd=root, stdout=subprocess.DEVNULL, check=True)
-    return [command, root / ".buckconfig"]
+    workflows = {path: path.read_bytes() for path in (root / ".github" / "workflows").glob("*.yml")}
+    # Every `tine buck` command rewrites `.buckconfig` first. `tine//github:update-workflows` then rewrites
+    # the copies of tine's workflows that still start with the @generated line.
+    subprocess.run([command, "buck", "run", "tine//github:update-workflows"], cwd=root, check=True)
+    changed = [path for path, text in workflows.items() if path.read_bytes() != text]
+    return [command, root / ".buckconfig", *changed]
 
 
 def bump_command(root: Path, arguments: list[str]) -> None:

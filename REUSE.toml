@@ -4,6 +4,8 @@ version = 1
 [[annotations]]
 path = [
     ".claude/settings.json",
+    ".github/workflows/bump.yml",
+    ".github/workflows/refresh-catalog.yml",
     ".zed/settings.json",
     "examples/image-go-project/hello/.go-version",
     "examples/image-go-project/nodeps/message.txt",

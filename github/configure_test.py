@@ -17,6 +17,13 @@ from unittest import mock
 
 import configure
 
+# WORKFLOW contains one line of each kind that write_project() rewrites in a copy for a project.
+WORKFLOW = """steps:
+  - run: bin/tine help
+  - uses: ./.github/actions/gh-runner-setup
+  - run: bin/tine buck run tine//github:pull-request -- --command 'bin/tine bump --all --commit'
+"""
+
 # A gh that answers like GitHub for one repository. It keeps the repository's deploy keys and secrets
 # in the JSON file that FAKE_GH_STATE names, and fails the command that FAKE_GH_FAIL names.
 FAKE_GH = """
@@ -100,6 +107,96 @@ class SetupDeployKeyTest(unittest.TestCase):
                 self.setup(rotate=True)
         state = self.read_state()
         self.assertIn(state["secrets"][configure.SECRET], [key["id"] for key in state["keys"]])
+
+
+class ProjectTest(unittest.TestCase):
+    @override
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.cell = self.root / "tine"
+        self.workflows = self.root / ".github" / "workflows"
+        (self.root / "bin").mkdir()
+        (self.root / "bin" / "tine").write_text("#!/usr/bin/python3\n")
+        (self.root / "tine.toml").write_text('[buckconfig.cells]\nroot = "."\ntine = "tine"\n')
+
+    def write(self, update: bool = False) -> None:
+        sources = self.cell / configure.WORKFLOWS
+        sources.mkdir(parents=True, exist_ok=True)
+        for name in configure.NAMES:
+            (sources / f"{name}.yml").write_text(WORKFLOW)
+        configure.check_project(self.root, self.cell)
+        with contextlib.redirect_stdout(io.StringIO()):
+            configure.write_project(self.root, self.cell, update)
+
+    def add_catalog(self, path: str) -> None:
+        with (self.root / "tine.toml").open("a") as stream:
+            stream.write(f'catalog = "{path}"\n')
+
+    def test_writes_bump_only_without_own_catalog(self) -> None:
+        self.write()
+        self.assertEqual(sorted(path.name for path in self.workflows.iterdir()), ["bump.yml"])
+        text = (self.workflows / "bump.yml").read_text()
+        self.assertNotIn(configure.ACTIONS, text)
+        self.assertIn("uses: ./tine/.github/actions/gh-runner-setup", text)
+
+    def test_writes_refresh_with_own_catalog(self) -> None:
+        self.add_catalog("catalog")
+        self.write()
+        names = sorted(path.name for path in self.workflows.iterdir())
+        self.assertEqual(names, ["bump.yml", "refresh-catalog.yml"])
+
+    def test_catalog_in_checkout_is_not_own(self) -> None:
+        self.add_catalog("./tine/catalog")
+        self.assertFalse(configure.own_catalog(self.root, self.cell))
+
+    def test_leaves_existing_workflow_alone(self) -> None:
+        self.workflows.mkdir(parents=True)
+        (self.workflows / "bump.yml").write_text("ours\n")
+        self.write()
+        self.assertEqual((self.workflows / "bump.yml").read_text(), "ours\n")
+
+    def test_rewrites_a_generated_copy(self) -> None:
+        # Check that an update rewrites an outdated copy that starts with the @generated line, and
+        # that the rewritten copy starts with the line again.
+        self.write()
+        path = self.workflows / "bump.yml"
+        written = path.read_text()
+        self.assertTrue(written.startswith(configure.GENERATED))
+        path.write_text(configure.GENERATED + "old\n")
+        self.write(update=True)
+        self.assertEqual(path.read_text(), written)
+
+    def test_an_update_writes_no_missing_workflow(self) -> None:
+        # A project can delete a workflow that it does not want. Check that the update from `tine
+        # bump` does not bring the workflow back.
+        self.add_catalog("catalog")
+        self.write(update=True)
+        self.assertFalse(self.workflows.exists())
+
+    def test_a_project_that_keeps_its_configuration_in_tine(self) -> None:
+        # A project can keep tine.toml and bin/tine in its tine/ directory, with the checkout in
+        # tine/tine/. Check that the copied workflows run tine/bin/tine and the action in tine/tine/.
+        config = self.root / "tine"
+        (config / "bin").mkdir(parents=True)
+        (self.root / "bin" / "tine").rename(config / "bin" / "tine")
+        (self.root / "tine.toml").unlink()
+        cells = '[buckconfig.cells]\nroot = "."\ntine = "tine/tine"\ncatalog = "tine/catalog"\n'
+        (config / "tine.toml").write_text(cells)
+        self.cell = config / "tine"
+        self.write()
+        names = sorted(path.name for path in self.workflows.iterdir())
+        self.assertEqual(names, ["bump.yml", "refresh-catalog.yml"])
+        text = (self.workflows / "bump.yml").read_text()
+        self.assertIn("uses: ./tine/tine/.github/actions/gh-runner-setup", text)
+        self.assertIn("run: tine/bin/tine help", text)
+        self.assertIn("--command 'tine/bin/tine bump --all --commit'", text)
+        self.assertNotRegex(text, r"(?<![\w/])bin/tine")
+
+    def test_refuses_symlinked_command(self) -> None:
+        (self.root / "bin" / "tine").unlink()
+        (self.root / "bin" / "tine").symlink_to("../tine/bin/tine")
+        with self.assertRaises(SystemExit):
+            self.write()
 
 
 if __name__ == "__main__":

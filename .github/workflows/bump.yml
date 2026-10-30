@@ -1,15 +1,19 @@
-# SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
-# SPDX-License-Identifier: MPL-2.0
-
+# tine//github:configure copies this file into a project, and `tine bump` updates the copy when it moves
+# the tine pin. The copy starts with an @generated line. A project that changes its copy deletes that line,
+# and tine then leaves the copy alone.
 name: bump
 
 on:
   schedule:
-    # quiet hours on Sundays, ready at the start of the work week
+    # The bump runs early on Sunday, so that its pull request is open when the work week starts.
     - cron: '17 4 * * 0'
   workflow_dispatch:
 
 permissions:
+  # pull_request.py reads the workflow runs of the pull request to wait for its first CI run.
+  actions: read
+  # pull_request.py pushes with the deploy key, so this token only needs to read.
+  contents: read
   issues: write
   pull-requests: write
 
@@ -20,15 +24,20 @@ jobs:
   bump:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # `tine buck run tine//github:configure` puts the DEPLOY_KEY secret into this environment.
     environment: self
     steps:
       - name: Clone repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        with: # zizmor: ignore[artipacked] pull_request.py pushes with the persisted deploy key
           ssh-key: ${{ secrets.DEPLOY_KEY }}
 
+      # In a project, bin/tine clones the pinned tine on its first run.
+      - name: Clone the pinned tine
+        run: bin/tine help
+
       - name: GH runner setup
-        uses: ./.github/actions/gh-runner-setup
+        uses: ./.github/actions/gh-runner-setup # zizmor: ignore[self-repository] in a project, bin/tine clones it above
 
       - name: Bump the pinned tool releases
         env:
