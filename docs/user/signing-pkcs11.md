@@ -151,7 +151,12 @@ job check for the file, or include it from `.buckconfig.local` as
 What a section configures, and the two arguments a key takes beside it:
 
 - `<section>.token`: the token label, used as `token=` in the generated URIs.
-- `<section>.object`: the key's `CKA_LABEL`, used as `object=`. Defaults to the value of `token`.
+- `<section>.object`: the key's `CKA_LABEL`, used as `object=`. Defaults to the value of `token` when `id`
+  is not set either.
+- `<section>.id`: the key's `CKA_ID` as hex, two digits per byte, used as `id=`: `02` becomes `id=%02`.
+  Without `certificate` and `certificate_object` it selects the certificate too, which works when the
+  certificate has the key's `CKA_ID`; see "Giving the key a certificate". With `object` and `id` set, an
+  object must match the label and the ID.
 - `<section>.pin-file`: host path to a file with the token PIN on its first line. It must be readable by
   the user running the build; it is bound read-only into the sandbox and referenced as `pin-source=` in
   the private key URI. There is no interactive alternative: a build action has no terminal to prompt on.
@@ -163,11 +168,30 @@ What a section configures, and the two arguments a key takes beside it:
   nothing later in the signing stack does either, so a certificate over some other key yields signatures
   that verify against nothing; see "Giving the key a certificate" below.
 - `certificate_object`: an argument too, the certificate's own `CKA_LABEL` for a token that files it
-  under one of its own. Defaults to the value of `object`, and means nothing beside `certificate`.
+  under one of its own. Without it, tine looks the certificate up by the key's `object` and `id`. tine
+  ignores it when `certificate` is set.
 
 Write labels as the token shows them, spaces included. tine percent-encodes them into the URIs as RFC
 7512 describes, so `SIGN key` becomes `object=SIGN%20key`. A label cannot contain a control
 character.
+
+Use `id` when the key and its certificate have different labels. OpenSC exposes a YubiKey through its
+PIV emulation, which labels the objects of slot 9C `SIGN key`, `SIGN pubkey` and `Certificate for Digital
+Signature` and gives all of them the `CKA_ID` `02`. Addressing that key with `object` also needs
+`certificate_object` on the target, and the target is the wrong place for a label that belongs to one
+host. With `id`, the section alone selects the key and the certificate:
+
+```ini
+[secure-boot-signing]
+token = <token>
+id = 02
+pin-file = /home/build/.config/signing-pin
+socket = /run/signing/pkcs11
+```
+
+The key is then `pkcs11:token=<token>;id=%02;type=private` and the certificate
+`pkcs11:token=<token>;id=%02;type=cert`. The private key is a private object, so `p11tool` only
+lists it with `--login`.
 
 All paths are absolute and resolved by the invoker, not by tine.
 
@@ -205,7 +229,7 @@ signature rather than firmware. Verity signatures are verified by systemd, which
 [`p11-kit list-modules`](https://p11-glue.github.io/p11-glue/p11-kit/manual/p11-kit.html) shows the
 configured modules and their tokens;
 [`p11tool`](https://man7.org/linux/man-pages/man1/p11tool.1.html) lists a token's objects as full URIs,
-which is where `token=` and `object=` come from:
+which is where `token=`, `object=` and `id=` come from:
 
 ```sh
 p11tool --list-all --login "pkcs11:token=<token>"
