@@ -18,9 +18,15 @@ load("//project:defs.bzl", "project")
 # token's certificate needs no second way to address it. Not on PATH, hence the full path.
 _KEYUTIL = "/usr/lib/systemd/systemd-keyutil"
 
-# Labels are pasted into URIs verbatim, so restrict them to characters no PKCS#11 URI encodes: a URI
-# then always reads as the label was written.
-_LABEL_PATTERN = "^[A-Za-z0-9._-]+$"
+# Labels are percent-encoded into the URIs, so any character is safe in a label. A CKA_LABEL is UTF-8
+# text, and a control character in a configured label is a mistake.
+_LABEL_PATTERN = "^[^\\x00-\\x1f\\x7f]+$"
+
+# The characters RFC 3986 calls unreserved never need percent-encoding in a URI.
+_UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+
+# Buck's Starlark has no "%02X" format.
+_HEX = "0123456789ABCDEF"
 
 # Prefix of a generated certificate's common name, before the generate_signing_key name=.
 _GENERATED_CN_PREFIX = "tine.generated."
@@ -284,8 +290,26 @@ pem_signing_key = rule(
 # Local check rather than image.bzl's check_name, which the load cycle puts out of reach.
 def _check_label(what: str, value: str) -> str:
     if not regex_match(_LABEL_PATTERN, value):
-        fail("pkcs11_signing_key: {} must match {}, got {!r}".format(what, _LABEL_PATTERN, value))
+        fail("pkcs11_signing_key: {} must be non-empty and contain no control character, got {!r}".format(what, value))
     return value
+
+def _percent_encode(value: str) -> str:
+    utf8 = bytes(value)
+    encoded = []
+    for index in range(len(utf8)):
+        byte = utf8[index]
+        encoded.append(chr(byte) if chr(byte) in _UNRESERVED else "%" + _HEX[byte >> 4] + _HEX[byte & 0xF])
+    return "".join(encoded)
+
+def pkcs11_uris(token: str, object: str | None = None, certificate_object: str | None = None) -> (str, str):
+    """Return the URI of the private key, without its query, and the URI of the certificate."""
+    token = _check_label("token", token)
+    object = _check_label("object", object or token)
+    certificate_object = _check_label("certificate_object", certificate_object) if certificate_object else object
+    return (
+        "pkcs11:token={};object={};type=private".format(_percent_encode(token), _percent_encode(object)),
+        "pkcs11:token={};object={};type=cert".format(_percent_encode(token), _percent_encode(certificate_object)),
+    )
 
 def _check_host_path(what: str, path: str) -> str:
     """Reject a host path a bind cannot carry or an action should not depend on."""
@@ -376,8 +400,7 @@ def _pkcs11_signing_key_impl(ctx: AnalysisContext) -> list[Provider]:
             ),
         )
 
-    token = _check_label("token", ctx.attrs.token)
-    object = _check_label("object", ctx.attrs.object or token)
+    private_key_uri, certificate_uri = pkcs11_uris(ctx.attrs.token, ctx.attrs.object, ctx.attrs.certificate_object)
     pin_file = _check_host_path("pin_file", ctx.attrs.pin_file)
     socket = _check_host_path("socket", ctx.attrs.socket)
 
@@ -389,11 +412,6 @@ def _pkcs11_signing_key_impl(ctx: AnalysisContext) -> list[Provider]:
 
     sandbox_socket = _SIGNING_CONFIG_DIR + socket
     sandbox_pin = _SIGNING_CONFIG_DIR + pin_file
-    uri = "pkcs11:token={};object={};type=".format(token, object)
-    certificate_uri = "pkcs11:token={};object={};type=cert".format(
-        token,
-        _check_label("certificate_object", ctx.attrs.certificate_object) if ctx.attrs.certificate_object else object,
-    )
 
     key = SigningKeyInfo(
         # A certificate handed to us is a file, which is a source of its own, so the token holds
@@ -402,7 +420,7 @@ def _pkcs11_signing_key_impl(ctx: AnalysisContext) -> list[Provider]:
         certificate_source = None if ctx.attrs.certificate else "provider:pkcs11",
         # pin-source rather than pin-value: the URI lands in spec files and tool command lines,
         # neither secret. RFC 7512 puts it in the query component, hence the '?'
-        private_key = uri + "private?pin-source=file:" + sandbox_pin,
+        private_key = private_key_uri + "?pin-source=file:" + sandbox_pin,
         private_key_source = "provider:pkcs11",
         ro_binds = {host_directory: _SIGNING_CONFIG_DIR + host_directory, pin_file: sandbox_pin},
         # pkcs11-provider loads p11-kit's proxy module, and every box configures p11-kit to load its

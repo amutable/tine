@@ -4,8 +4,10 @@
 """Logical images, their compositions and output formats, and the drivers that build them."""
 
 load("@prelude//:rules.bzl", "constraint_setting", "constraint_value")
+load("//box:defs.bzl", "box")
 load("//python:defs.bzl", "python")
 load(":image.bzl", "image_tools")
+load(":sign.bzl", "pkcs11_uris")
 
 # The one bundle every image rule resolves its drivers through.
 image_tools(
@@ -220,4 +222,19 @@ constraint_value(
     name = "no-signing-token-configured",
     constraint_setting = ":signing-configuration",
     visibility = ["PUBLIC"],
+)
+
+box.sh_test(
+    name = "pkcs11-uris-test",
+    distributed = False,
+    # OpenSC labels the objects of a YubiKey's PIV slot 9C with spaces in the labels. A token label
+    # can contain any UTF-8 text.
+    args = list(pkcs11_uris(token = "Clé PIV", object = "SIGN key", certificate_object = "Certificate for Digital Signature")),
+    box = "//tools:dev.box",
+    script = """
+diff -u - <(printf '%s\\n' "$@") <<'EOF'
+pkcs11:token=Cl%C3%A9%20PIV;object=SIGN%20key;type=private
+pkcs11:token=Cl%C3%A9%20PIV;object=Certificate%20for%20Digital%20Signature;type=cert
+EOF
+""",
 )
