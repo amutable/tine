@@ -227,14 +227,25 @@ constraint_value(
 box.sh_test(
     name = "pkcs11-uris-test",
     distributed = False,
-    # OpenSC labels the objects of a YubiKey's PIV slot 9C with spaces in the labels. A token label
-    # can contain any UTF-8 text.
-    args = list(pkcs11_uris(token = "Clé PIV", object = "SIGN key", certificate_object = "Certificate for Digital Signature")),
+    args = (
+        # OpenSC labels the objects of a YubiKey's PIV slot 9C with spaces in the labels. A token label
+        # can contain any UTF-8 text.
+        list(pkcs11_uris(token = "Clé PIV", object = "SIGN key", certificate_object = "Certificate for Digital Signature"))
+        +
+        # OpenSC gives the key and the certificate of a PIV slot different labels and the same ID. The
+        # ID alone selects the key and the certificate.
+        list(pkcs11_uris(token = "PIV Card", id = "02"))
+        + list(pkcs11_uris(token = "SecureBoot", object = "SecureBoot", id = "0a1b"))
+    ),
     box = "//tools:dev.box",
     script = """
 diff -u - <(printf '%s\\n' "$@") <<'EOF'
 pkcs11:token=Cl%C3%A9%20PIV;object=SIGN%20key;type=private
 pkcs11:token=Cl%C3%A9%20PIV;object=Certificate%20for%20Digital%20Signature;type=cert
+pkcs11:token=PIV%20Card;id=%02;type=private
+pkcs11:token=PIV%20Card;id=%02;type=cert
+pkcs11:token=SecureBoot;id=%0A%1B;object=SecureBoot;type=private
+pkcs11:token=SecureBoot;id=%0A%1B;object=SecureBoot;type=cert
 EOF
 """,
 )

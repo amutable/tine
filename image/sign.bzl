@@ -22,6 +22,9 @@ _KEYUTIL = "/usr/lib/systemd/systemd-keyutil"
 # text, and a control character in a configured label is a mistake.
 _LABEL_PATTERN = "^[^\\x00-\\x1f\\x7f]+$"
 
+# A CKA_ID is binary, so it is configured as hex, one pair of digits per byte.
+_ID_PATTERN = "^([0-9A-Fa-f]{2})+$"
+
 # The characters RFC 3986 calls unreserved never need percent-encoding in a URI.
 _UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 
@@ -301,14 +304,28 @@ def _percent_encode(value: str) -> str:
         encoded.append(chr(byte) if chr(byte) in _UNRESERVED else "%" + _HEX[byte >> 4] + _HEX[byte & 0xF])
     return "".join(encoded)
 
-def pkcs11_uris(token: str, object: str | None = None, certificate_object: str | None = None) -> (str, str):
+def pkcs11_uris(
+    token: str,
+    object: str | None = None,
+    id: str | None = None,
+    certificate_object: str | None = None,
+) -> (str, str):
     """Return the URI of the private key, without its query, and the URI of the certificate."""
-    token = _check_label("token", token)
-    object = _check_label("object", object or token)
-    certificate_object = _check_label("certificate_object", certificate_object) if certificate_object else object
+    prefix = "pkcs11:token=" + _percent_encode(_check_label("token", token))
+    selector = []
+    if id:
+        if not regex_match(_ID_PATTERN, id):
+            fail("pkcs11_signing_key: id must be hex digits, two per byte, got {!r}".format(id))
+        selector.append("id=" + "".join(["%" + id[i : i + 2].upper() for i in range(0, len(id), 2)]))
+    if object or not id:
+        selector.append("object=" + _percent_encode(_check_label("object", object or token)))
+    if certificate_object:
+        certificate_selector = ["object=" + _percent_encode(_check_label("certificate_object", certificate_object))]
+    else:
+        certificate_selector = selector
     return (
-        "pkcs11:token={};object={};type=private".format(_percent_encode(token), _percent_encode(object)),
-        "pkcs11:token={};object={};type=cert".format(_percent_encode(token), _percent_encode(certificate_object)),
+        ";".join([prefix] + selector + ["type=private"]),
+        ";".join([prefix] + certificate_selector + ["type=cert"]),
     )
 
 def _check_host_path(what: str, path: str) -> str:
@@ -330,7 +347,7 @@ def pkcs11_signing_key(
 ) -> None:
     """Declare a key held by a PKCS#11 token, addressed by one build configuration section.
 
-    `<section>.token` names the token, `<section>.object` picks the key out of it, and
+    `<section>.token` names the token, `<section>.object` and `<section>.id` pick the key out of it, and
     `<section>.pin-file` and `<section>.socket` reach it. Coordinates are host state, so they come
     from configuration rather than from the graph. One section holds one key: a build signing
     several roles gives each its own, so a role is configured, or left unconfigured, in one place.
@@ -344,6 +361,7 @@ def pkcs11_signing_key(
     token = read_config(section, "token")
     _pkcs11_signing_key(
         name = name,
+        id = read_config(section, "id"),
         object = read_config(section, "object"),
         pin_file = read_config(section, "pin-file"),
         section = section,
@@ -400,7 +418,9 @@ def _pkcs11_signing_key_impl(ctx: AnalysisContext) -> list[Provider]:
             ),
         )
 
-    private_key_uri, certificate_uri = pkcs11_uris(ctx.attrs.token, ctx.attrs.object, ctx.attrs.certificate_object)
+    # A certificate handed to us replaces the token's, so its label is never looked up or checked.
+    certificate_object = None if ctx.attrs.certificate else ctx.attrs.certificate_object
+    private_key_uri, certificate_uri = pkcs11_uris(ctx.attrs.token, ctx.attrs.object, ctx.attrs.id, certificate_object)
     pin_file = _check_host_path("pin_file", ctx.attrs.pin_file)
     socket = _check_host_path("socket", ctx.attrs.socket)
 
@@ -449,12 +469,13 @@ _pkcs11_signing_key = rule(
         "certificate_object": attrs.option(
             attrs.string(),
             default = None,
-            doc = "the certificate's CKA_LABEL in the token; defaults to the key's",
+            doc = "the certificate's CKA_LABEL in the token; without it the certificate has the key's label and ID",
         ),
+        "id": attrs.option(attrs.string(), default = None, doc = "the key's CKA_ID, as hex"),
         "object": attrs.option(
             attrs.string(),
             default = None,
-            doc = "the key's CKA_LABEL; defaults to the token label",
+            doc = "the key's CKA_LABEL; defaults to the token label when id is unset too",
         ),
         "pin_file": attrs.option(
             attrs.string(),
