@@ -165,6 +165,10 @@ What a section configures, and the two arguments a key takes beside it:
 - `certificate_object`: an argument too, the certificate's own `CKA_LABEL` for a token that files it
   under one of its own. Defaults to the value of `object`, and means nothing beside `certificate`.
 
+Write labels as the token shows them, spaces included. tine percent-encodes them into the URIs as RFC
+7512 describes, so `SIGN key` becomes `object=SIGN%20key`. A label cannot contain a control
+character.
+
 All paths are absolute and resolved by the invoker, not by tine.
 
 **Give the socket a directory of its own**, holding nothing else: a socket cannot be bind-mounted on its own,
