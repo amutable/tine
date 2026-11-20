@@ -575,14 +575,14 @@ transaction and perform the authoritative installation. Its target root therefor
 requested packages and their dependencies; it does not need Python, package-manager libraries, or
 other construction tools unless they are part of its intended runtime.
 A locked box's `<box>.lock.<architecture>` target runs the explicit update command through its resolver
-box; a root box has none and runs it through its own completed root. A resolver box only changes where
-resolution and installation execute, not the repositories, requested packages, architecture, or root built
-for the new box. Box resolution does not consume
+box; a root box runs it through its own completed root. A resolver box only changes where resolution and
+installation execute, not the repositories, requested packages, architecture, or root built for the new
+box. Box resolution does not consume
 package-manager priority policy; its repositories use the native default priority until bootstrap needs an
 explicit policy of its own.
 
-Only a box declared `root = True`, which has no predecessor, bootstraps its own installation tools in
-two stages:
+A box declared `root = True` has no predecessor once it has a lock for the host. It then bootstraps its own
+installation tools in two stages:
 
 1. The minimal extractor unpacks the same package closure into `stage1` without running scriptlets
    or creating a package database. An extractor reads the packages its repository serves, whatever
@@ -599,11 +599,16 @@ independent of the packages it bootstraps from.
 
 The `<family>.<release>.box` of every release is a root box.
 
-A first lock is the one thing a root box cannot produce for itself, since resolving needs a box to
-resolve in. Pointing the new box's `resolver_box` at an existing box that can run the new package
-system's planner breaks that cycle for one refresh; making it `root` afterwards leaves the box
-self-sufficient. That predecessor has to carry the new system's package manager, which a different
-family may well package. This is a one-time exposure per new root box, not a standing dependency.
+A root box bootstraps from its committed lock, and its lock targets resolve in the root box. Its first lock
+therefore needs another box to build the root box. While a root box has no committed lock for the host, its
+`resolver_box` resolves and installs it like the resolver box of any other box. The lock targets of the root
+box still resolve in the root box. The release's own package manager therefore resolves the first lock, as
+it does in every later refresh and in verify-catalog. Once the lock for the host exists, the root box
+bootstraps from it and doesn't depend on `resolver_box`. `resolver_box` must contain the package manager of
+the root box's package system, which a box of a different family can contain too. Every release macro
+forwards `resolver_box` to its root box. `resolver_box` defaults to the root box of another release of the
+same family that `catalog//:releases.bzl` lists, so adding a release of a listed family needs no
+`resolver_box`.
 
 Box configuration prefers a target-provided systemd factory `nsswitch.conf`, but writes a deterministic
 files/DNS fallback for minimal roots. Resolver integration and target configuration therefore do not impose
