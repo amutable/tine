@@ -201,6 +201,19 @@ def default_release(release: str, visibility: list[str] = ["PUBLIC"]) -> None:
         fail("tine.box: the catalog declares no release {!r}".format(release))
     _alias_default(release, visibility)
 
+def sibling_root_box(release: str) -> str | None:
+    """Return the root box of another release of `release`'s family that `catalog//:releases.bzl` lists.
+
+    A release of the same family uses the same package manager. While the root box of `release` has no lock,
+    the root box of the other release can therefore resolve and install it. The function returns None when
+    `catalog//:releases.bzl` lists no other release of the family.
+    """
+    family = release.partition(".")[0]
+    for listed in _CATALOG_RELEASES.values():
+        if listed != release and listed.partition(".")[0] == family:
+            return _release(listed, "box")
+    return None
+
 def _alias_default(release: str, visibility: list[str]) -> None:
     # box.new() derives the distribution's platforms from the release's name, so every derived target
     # needs an alias. tine//distribution:tools.box builds on `default.box` for a release that
@@ -529,4 +542,5 @@ distribution = struct(
     release_name = release_name,
     release_target = release_target,
     set_for_package = set_for_package,
+    sibling_root_box = sibling_root_box,
 )

@@ -88,6 +88,7 @@ def _release(
     disable_repository_groups: list[str] = [],
     additional_repositories: list[str] = [],
     repository_priorities: dict[str, int] = {},
+    resolver_box: str | None = None,
     visibility: list[str] | None = None,
 ) -> None:
     """Declare the conventional Arch Linux release target bundle.
@@ -157,6 +158,7 @@ def _release(
         release = ":" + name + ".release",
         repository_universe = ":" + name + ".repositories",
         root = True,
+        resolver_box = resolver_box,
         visibility = visibility,
     )
     package_manager(

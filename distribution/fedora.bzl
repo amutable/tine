@@ -102,6 +102,7 @@ def _release(
     package_set_overrides: dict[str, list[str]] = {},
     additional_repositories: list[str] = [],
     repository_priorities: dict[str, int] = {},
+    resolver_box: str | None = None,
     visibility: list[str] | None = None,
 ) -> None:
     """Declare the conventional Fedora release target bundle.
@@ -150,6 +151,7 @@ def _release(
         release = ":" + name + ".release",
         repository_universe = ":" + name + ".repositories",
         root = True,
+        resolver_box = resolver_box,
         visibility = visibility,
     )
     # A local repository in SETTINGS.package_manager can contain packages that the buildroot builds. Buck

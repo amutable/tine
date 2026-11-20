@@ -59,8 +59,8 @@ def _effective_packages(packages: list[str], parent: Dependency | None, package_
 _BoxRootInfo = provider(
     fields = {
         "arch": provider_field(str),
-        # The box that resolves and installs a layer over this one. It is None for a root box, which
-        # resolves its own layers.
+        # The box that resolves and installs a layer over this one. It is None for a root box that has no
+        # resolver box and resolves its own layers.
         "resolver": provider_field(Dependency | None),
         "selected": provider_field(list[Dependency]),
         # The snapshot stores of the box's layers, lowest first.
@@ -157,9 +157,10 @@ def _install(
     """
     system = package_system[PackageSystemInfo]
 
-    # The predecessor verifies its successor's packages. A root box has only its own stage1 for that,
-    # which catches an unsigned or tampered package and a wrong key. But its verify program came out of
-    # unverified files: a tampered `rpmkeys` could say "OK" to anything, so stage1 is no root of trust.
+    # The predecessor verifies its successor's packages. A root box without a predecessor verifies its
+    # packages with its own stage1, which rejects an unsigned or tampered package and a wrong key. The verify
+    # program in stage1 comes from unverified files, though, and a tampered `rpmkeys` could accept any
+    # package. stage1 is therefore no root of trust.
     packages = select_package_artifacts(
         ctx,
         transaction,
@@ -229,11 +230,12 @@ def _box_impl(ctx: AnalysisContext) -> list[Provider]:
     transaction = ctx.attrs.lock
     if transaction == None:
         if resolver_dep == None:
-            fail("box: a root box has nothing to resolve with and requires a committed lock")
+            fail("box: a root box needs a committed lock for the host or a resolver_box")
         transaction = _resolve(ctx, package_system, resolver_dep, configured_repositories, names, ctx.attrs._arch)
 
-    # A predecessor installs the transaction directly. Only a root box must first unpack that
-    # same closure into an installer-capable root, without metadata or scriptlets.
+    # A predecessor installs the transaction directly. A root box without a predecessor first unpacks the
+    # packages of the transaction into stage1, without metadata or scriptlets. The package manager in stage1
+    # then installs them.
     installer_box = resolver_box
     if installer_box == None:
         unverified_packages = select_package_artifacts(
@@ -276,8 +278,8 @@ def _box_impl(ctx: AnalysisContext) -> list[Provider]:
     snapshot = _layer_dir(ctx.actions, "stage2.snapshot")
 
     # With the resolver box as a dependency, the keyrings are anonymous targets. Every box that resolves
-    # through the same resolver box shares them. A root box has no resolver box and verifies with its stage1
-    # root, which is no target.
+    # through the same resolver box shares them. A root box without a resolver box verifies with its stage1
+    # root. The stage1 root is no target, so the keyrings of the root box can't be anonymous targets.
     stage2 = _install(
         ctx,
         package_system,
@@ -486,9 +488,16 @@ def new(
     """Declare a box rooted in one base OS release.
 
     A release names its root box, so a box without `resolver_box` resolves through the root box of its
-    release. A `root` box has none: it bootstraps by extracting its transaction, which is how the root
-    box of a release is built in the first place. The release depends on its root box, so a root box
-    takes the release's `repository_universe` as well as `release`, which its locks resolve with.
+    release. A `root` box bootstraps by extracting its transaction, which is how the root box of a
+    release is built in the first place. The release depends on its root box, so a root box takes the
+    release's `repository_universe` as well as `release`, which its locks resolve with.
+
+    A root box resolves its locks in itself, so it has to be built before its first lock exists. Until
+    refresh-catalog has written the lock for the host's architecture, `resolver_box` resolves and
+    installs the root box, as it does for any other box. `resolver_box` must contain the package
+    manager of the root box's package system. It defaults to the root box of another release of the
+    same family that `catalog//:releases.bzl` lists. Once the lock exists, a root box ignores its
+    `resolver_box`.
 
     A box with a `parent` adds its own `packages` on top of that box's. Both must use the same
     package system. When both are installed from the same repositories, the box is a layer over
@@ -501,7 +510,7 @@ def new(
 
     `architectures` are the ones this box keeps a committed lock for: it is built for the host's
     alone, but refresh-catalog writes a lock per architecture, so a build on any of them has one to
-    start from. A box that names none resolves during the build instead, which a root box cannot do.
+    start from. A box that names none resolves during the build instead.
     A box with a `parent` can only keep a lock for an architecture that its parent keeps one for.
 
     The box is configured for the host and the distribution of its release, so a
@@ -514,8 +523,6 @@ def new(
     """
     if not name.endswith(".box"):
         fail("box name must end with '.box': {}".format(name))
-    if root and resolver_box != None:
-        fail("box: a root box bootstraps itself and takes no resolver_box: {}".format(name))
     if root and parent != None:
         fail("box: a root box bootstraps itself and takes no parent: {}".format(name))
     if (isinstance(additional_repositories, Select) or additional_repositories) and (root or architectures):
@@ -541,6 +548,13 @@ def new(
     for arch in architectures:
         committed = glob([box_lock_path(stem, arch)])
         locks[arch] = committed[0] if committed else None
+
+    # `_box` resolves and installs a box with its `resolver_box` when `resolver_box` is set. A root box with
+    # a lock for the host bootstraps from that lock instead, so it gets no `resolver_box`.
+    if root and locks.get(architecture.host()) != None:
+        resolver_box = None
+    elif root and resolver_box == None:
+        resolver_box = distribution.sibling_root_box(stem)
 
     _box(
         name = name,
@@ -568,15 +582,17 @@ def new(
     if root and architecture.host() not in architectures:
         lock_compatible_with = select({"DEFAULT": select_incompatible("{} keeps no lock for this host".format(name))})
 
-    # A root box resolves through itself: its committed lock is what builds the root that then says
-    # what the lock should be.
+    # A root box resolves its locks in itself, also while its `resolver_box` builds it. verify-catalog
+    # resolves the locks in the root box too. The package manager in `resolver_box` can pick other
+    # packages than the package manager in the root box, so a first lock from `resolver_box` could fail
+    # verify-catalog.
     for arch in architectures:
         _box_lock(
             # Keep in sync with BOX_LOCK_INFIX in tools/catalog.py.
             name = "{}.lock.{}".format(name, arch),
             packages = packages,
             release = release,
-            resolver_box = resolver_box,
+            resolver_box = None if root else resolver_box,
             disable_repository_groups = disable_repository_groups,
             enable_repository_groups = enable_repository_groups,
             parent = "{}.lock.{}".format(parent, arch) if parent != None else None,
