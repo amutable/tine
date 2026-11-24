@@ -41,6 +41,17 @@ inputs of `spec`.
     fields = {"spec": provider_field(cmd_args)},
 )
 
+# The longest socket path vmspawn creates for a VM is the one of virtiofsd:
+#
+#     /run/user/<uid>/systemd/vmspawn/<target name>-<16 hex>/sock-<16 hex>
+#
+# Taking 10 digits for UID max (as some LDAP seem to use) and 16 for target and sock suffix, we
+# have:
+#     len("/run/user//systemd/vmspawn/-/sock-") + 10 + 16 + 16 = 76
+#
+# A unix socket path has at most 107 bytes.
+_MACHINE_NAME_MAX = 107 - 76
+
 def _image(image: Dependency, image_format: str) -> Artifact:
     if image_format == "raw":
         disk = image[DdiInfo].disk
@@ -89,6 +100,9 @@ def _image_vm_impl(ctx: AnalysisContext) -> list[Provider]:
         if not argument:
             fail("image_vm: cmdline_extra arguments cannot be empty")
 
+    if len(ctx.label.name) > _MACHINE_NAME_MAX:
+        fail("image_vm: name {!r} is longer than {} characters".format(ctx.label.name, _MACHINE_NAME_MAX))
+
     linux, initrd, cmdline_file = ctx.attrs.linux, ctx.attrs.initrd, ctx.attrs.cmdline_file
 
     # A disk without an ESP has nothing for the firmware to boot, so its own kernel boots directly
@@ -99,7 +113,11 @@ def _image_vm_impl(ctx: AnalysisContext) -> list[Provider]:
         initrd = initrd if initrd != None else direct.initrd
         cmdline_file = cmdline_file if cmdline_file != None else direct.cmdline
 
-    image = _image(ctx.attrs.image, ctx.attrs.image_format)
+    # vmspawn names the machine after the file name of the image, and adds a random suffix to the name
+    # of an ephemeral one so that several can run at once. A disk's file name grows with its version,
+    # until the socket paths vmspawn derives from the machine name are too long for a unix socket. A
+    # link named after the target keeps the name short, and the suffix.
+    image = ctx.actions.symlink_file(ctx.label.name, _image(ctx.attrs.image, ctx.attrs.image_format))
 
     # Unset, Secure Boot brings a TPM for the expected-PCR policy to be measured into. Always say
     # which: left to itself, vmspawn attaches one whenever swtpm is installed, which the tools box does.
