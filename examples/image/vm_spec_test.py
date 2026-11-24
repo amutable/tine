@@ -28,9 +28,13 @@ class VmSpecTest(unittest.TestCase):
         self.assertTrue(path.endswith(suffix), path)
         self.assertTrue(Path(path).exists(), path)
 
-    def assert_image(self, spec: dict[str, Any]) -> None:
-        """Assert that the `spec`'s options start with its qcow2 disk, booted ephemerally."""
-        self.assert_build_output(spec["image"], ".qcow2")
+    def assert_image(self, spec: dict[str, Any], name: str) -> None:
+        """Assert that the `spec`'s options start with its qcow2 disk, booted ephemerally.
+
+        The disk is a link named after the VM target `name`, which vmspawn names the machine after.
+        """
+        self.assert_build_output(spec["image"], "/" + name)
+        self.assertEqual(Path(spec["image"]).resolve().suffix, ".qcow2")
         self.assertEqual(
             spec["vmspawn_args"][:5],
             ["--image", spec["image"], "--image-format=qcow2", "--ephemeral", "--kvm=yes"],
@@ -45,7 +49,7 @@ class VmSpecTest(unittest.TestCase):
         self.assertEqual(spec["credentials"], {"firstboot.locale": "C.UTF-8", "firstboot.timezone": "UTC"})
         self.assertEqual(spec["cmdline"], ["tine.smoke=1"])
 
-        self.assert_image(spec)
+        self.assert_image(spec, "boot-demo-vm")
         args = spec["vmspawn_args"]
         self.assertEqual(args[5:7], ["--ram=2G", "--tpm=no"])
         for arg, name in zip(args[7:10], ("confexts", "extensions", "portables"), strict=True):
@@ -67,7 +71,7 @@ class VmSpecTest(unittest.TestCase):
         self.assert_build_output(spec["linux"], "/vmlinuz")
         self.assertEqual(spec["credentials"], {"firstboot.locale": "C.UTF-8", "firstboot.timezone": "UTC"})
 
-        self.assert_image(spec)
+        self.assert_image(spec, "boot-demo-vm-direct")
         args = spec["vmspawn_args"]
         self.assertEqual(args[5], f"--linux={spec['linux']}")
         self.assertTrue(args[6].startswith("--initrd="), args[6])
@@ -82,7 +86,7 @@ class VmSpecTest(unittest.TestCase):
 
     def test_direct_boot_of_a_disk_without_esp(self) -> None:
         spec = self.spec("BOOT_DEMO_DIRECT_VM")
-        self.assert_image(spec)
+        self.assert_image(spec, "boot-demo-direct-vm")
         # The disk's own boot files, as the target names none.
         self.assert_build_output(spec["linux"], "/vmlinuz")
         self.assertRegex(spec["cmdline"][-1], r"^usrhash=[0-9a-f]{64}$")
