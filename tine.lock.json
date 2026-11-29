@@ -38,18 +38,18 @@
   },
   "python3": {
     "repository": "astral-sh/python-build-standalone",
-    "release": "20261123",
+    "release": "20261124",
     "platforms": {
       "arm64": {
-        "artifact": "cpython-3.14.10+20261123-aarch64-unknown-linux-gnu-install_only.tar.gz",
-        "sha256": "e22a598b87c744318e3c0da365f2d2f1880ff4b46c851fb5ec0fcd20a9397ef8",
-        "size": 59054360,
+        "artifact": "cpython-3.14.10+20261124-aarch64-unknown-linux-gnu-install_only.tar.gz",
+        "sha256": "4a5d38d83b7cab3b1ee53b9fe398ba5bf43d737acca4f7bc06b9deb6ac0e7405",
+        "size": 58939713,
         "strip_prefix": "python"
       },
       "x86_64": {
-        "artifact": "cpython-3.14.10+20261123-x86_64-unknown-linux-gnu-install_only.tar.gz",
-        "sha256": "6f216be7b5209a88586d5b6cf84ffd953db83d8942c5eb3b09517d056dac0d8d",
-        "size": 76639720,
+        "artifact": "cpython-3.14.10+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz",
+        "sha256": "bfa2f9fe1691f14a98c37e206641058ad7116db117ac924fdcab744987107ad8",
+        "size": 76700449,
         "strip_prefix": "python"
       }
     }
@@ -74,18 +74,18 @@
   },
   "ty": {
     "repository": "astral-sh/ty",
-    "release": "0.0.109",
+    "release": "0.0.113",
     "platforms": {
       "arm64": {
         "artifact": "ty-aarch64-unknown-linux-musl.tar.gz",
-        "sha256": "6f23820fef99672f5a58a62aa1b26f110d39f6b1a23fc3bf897d77f3fc41caae",
-        "size": 14140263,
+        "sha256": "c615e25a5304d265e5705c12809d691548910a15b7a6157453ee54d56e350721",
+        "size": 14342936,
         "strip_prefix": "ty-aarch64-unknown-linux-musl"
       },
       "x86_64": {
         "artifact": "ty-x86_64-unknown-linux-musl.tar.gz",
-        "sha256": "f13c865b0a47d0c35c864db62cf4e7ce4a29ae2a70c90930fe4286f95018fffd",
-        "size": 15374958,
+        "sha256": "398df5d060d0d783e5a4071b026066ef19e9ed8006c30d9c7765d652492f2d7c",
+        "size": 15517360,
         "strip_prefix": "ty-x86_64-unknown-linux-musl"
       }
     }
@@ -108,18 +108,18 @@
   },
   "cargo-auditable": {
     "repository": "rust-secure-code/cargo-auditable",
-    "release": "v0.7.7",
+    "release": "v0.7.8",
     "platforms": {
       "arm64": {
         "artifact": "cargo-auditable-aarch64-unknown-linux-musl.tar.xz",
-        "sha256": "c324af56990601354bbf40080f582ba46f8ec8b807a1388e25bb7e429d285c18",
-        "size": 455936,
+        "sha256": "3a84e9242f1309e519e7eeb941e08c7857ca62ce663913c222a73481120461a5",
+        "size": 456916,
         "strip_prefix": "cargo-auditable-aarch64-unknown-linux-musl"
       },
       "x86_64": {
         "artifact": "cargo-auditable-x86_64-unknown-linux-musl.tar.xz",
-        "sha256": "7676443367c5e33d9fb22acef63cccb5e9202de12dae1b0579995eb3e2bc7a18",
-        "size": 499556,
+        "sha256": "6de0005fc0d414551da45d679bca258565d521ff8ee51c9da10ceed6b957a033",
+        "size": 497772,
         "strip_prefix": "cargo-auditable-x86_64-unknown-linux-musl"
       }
     }
@@ -164,25 +164,25 @@
   },
   "gh": {
     "repository": "cli/cli",
-    "release": "v2.105.0",
+    "release": "v2.106.0",
     "platforms": {
       "arm64": {
-        "artifact": "gh_2.105.0_linux_arm64.tar.gz",
-        "sha256": "b1278c75107423d818f1937fd92cafc9e5e9b606631568f68d7fb816f5885a02",
-        "size": 13684308,
-        "strip_prefix": "gh_2.105.0_linux_arm64"
+        "artifact": "gh_2.106.0_linux_arm64.tar.gz",
+        "sha256": "5e8a0c51e1a8345f36bd0b8bb88604b6a5388df16f3ab3e3b9b6d794fa223a67",
+        "size": 13734973,
+        "strip_prefix": "gh_2.106.0_linux_arm64"
       },
       "x86_64": {
-        "artifact": "gh_2.105.0_linux_amd64.tar.gz",
-        "sha256": "79e7ab5db738c48777b696e374f8b428f0647debfb424f44d2f426370407fe2f",
-        "size": 15050573,
-        "strip_prefix": "gh_2.105.0_linux_amd64"
+        "artifact": "gh_2.106.0_linux_amd64.tar.gz",
+        "sha256": "a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033",
+        "size": 15101741,
+        "strip_prefix": "gh_2.106.0_linux_amd64"
       }
     }
   },
   "quarry": {
     "repository": "https://github.com/amutable/quarry",
     "ref": "main",
-    "commit": "66d835b9137e82a88746f33f41cf4061f4983001"
+    "commit": "92e45cd1783234b0869b19d9aa825e3d34bb8f7f"
   }
 }
