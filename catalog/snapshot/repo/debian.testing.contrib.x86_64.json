@@ -3,15 +3,15 @@
     "files": [
       {
         "out": "dists/testing/InRelease",
-        "sha256": "7e605aa1321da1949c9ae246a1872286ed5a0b5cbdca3811e23a314b3821d420",
+        "sha256": "56caae0244048df9b49f06f4fe13ed141bd7da8bf9fe6169ddb4d4d606302a5f",
         "size": 150773,
-        "url": "https://snapshot.debian.org/archive/debian/20261122T143046Z/dists/testing/InRelease"
+        "url": "https://snapshot.debian.org/archive/debian/20261128T143449Z/dists/testing/InRelease"
       },
       {
         "out": "dists/testing/contrib/binary-amd64/Packages.xz",
-        "sha256": "dcaef92dbaea6a89d54d6aa64f5e5d46d981deb180e7045176064efe3329502c",
-        "size": 48480,
-        "url": "https://snapshot.debian.org/archive/debian/20261122T143046Z/dists/testing/contrib/binary-amd64/by-hash/SHA256/dcaef92dbaea6a89d54d6aa64f5e5d46d981deb180e7045176064efe3329502c"
+        "sha256": "01bee3b182bed423e1f5099e00991f48a5d0fc0678da15a24d7d4ff5270aa3e9",
+        "size": 48716,
+        "url": "https://snapshot.debian.org/archive/debian/20261128T143449Z/dists/testing/contrib/binary-amd64/by-hash/SHA256/01bee3b182bed423e1f5099e00991f48a5d0fc0678da15a24d7d4ff5270aa3e9"
       }
     ],
     "inline": {}
@@ -29,6 +29,7 @@
     "0550480c4a21c5ec159ae00e1f2ee0541676dcfd216748cf2cbc065eba2e645f": {"location":"pool/contrib/b/boinc/boinc-client-opencl_8.2.15+dfsg-10_amd64.deb","size":16244},
     "06e9abe2a7fb4e15179610ab00c8b381b06df386ff679ce1e2486f6800e34760": {"location":"pool/contrib/g/geogram/libgeogram-doc_1.9.6-1_all.deb","size":2254056},
     "073f8bb2d1555825c8e8dbe0b23010e92acc703e71c99ce3c6c113cc4d2a3e63": {"location":"pool/contrib/p/python-cx-oracle/python3-cx-oracle_8.3.0-4_amd64.deb","size":83332},
+    "07b8bad39b45cb83dfb3fdafa6dc7fda76cb8f3d1de083a48fb867b50c8555f3": {"location":"pool/contrib/a/adwsteamgtk/adwsteamgtk_0.9.1-1_all.deb","size":78068},
     "07f81f533d678c857d05ddc8e887a3ded0b1a3288511964177e682d1b79d066b": {"location":"pool/contrib/a/alex4/alex4_1.1-10+b2_amd64.deb","size":61984},
     "08dd391439c484cb4f623aca259ed816a24453c87ae2f1dc99e69a794d1c6012": {"location":"pool/contrib/z/zsnapd/zsnapd_0.8.15-1_all.deb","size":30496},
     "09f6d434eaa87042746734217879f2a49325e6eaf5631cb03050a1959f96548c": {"location":"pool/contrib/g/game-data-packager/quake3_89_all.deb","size":98592},
@@ -52,7 +53,6 @@
     "1f696a421cd515bdcfda0f3be7c26049df2f76ce9bf38909962544ec235aca74": {"location":"pool/contrib/o/openjazz/openjazz_20260301-1_amd64.deb","size":191816},
     "1f9564af0ad8a11b778c9d6aeee743ec81a400846e14dffbb2d572723e2b74e5": {"location":"pool/contrib/g/gcc-doc-defaults/gfortran-doc_15.2.0-1_amd64.deb","size":3840},
     "1fa39f2486538b529f4c068177e9838a16fd007dbdece9bb69b1a482ed9d61c2": {"location":"pool/contrib/i/iortcw/rtcw_1.51.c+dfsg1-10_amd64.deb","size":1725764},
-    "214fe11efb1ba9f39dbeebce68ff80c3d6ab206676551d7c2e03ab55112e9c0c": {"location":"pool/contrib/o/ocaml-fdkaac/libfdkaac-ocaml_0.3.3-1+b2_amd64.deb","size":6736},
     "234a1d9ff26229c41a9b2e499ad27a9f29b8edda1a5fad683e7ff05c8c4656b3": {"location":"pool/contrib/g/gcc-doc-defaults/gcc-doc_15.2.0-1_amd64.deb","size":4096},
     "23ab45f645123a5897b391b3d9f7fde306ac6c9afdb2dc86f1fe0cdf09bc94aa": {"location":"pool/contrib/c/clear-sans/fonts-clear-sans_1.00-3_all.deb","size":375896},
     "24db3f518becd8857673beda27ffe6f5ab5ca98674e36f802b8246fe5076fcbc": {"location":"pool/contrib/g/game-data-packager/quake2-server_89_all.deb","size":35444},
@@ -70,6 +70,7 @@
     "357a0e01a8aac992f58298fa31f554e28ca91ee15a07d82d145100c7cdad3bf0": {"location":"pool/contrib/j/josm-installer/josm-installer_0.0.9+svn19637_all.deb","size":174872},
     "36a1dbb02f3a483399bd444e76931be3258712df813cab9af77b9fc577f3f09b": {"location":"pool/contrib/p/play.it-adventure/play.it-adventure_2025-11-25-2_all.deb","size":99788},
     "36ebeed261268879f6994196f49355a70f092b0e258131a274b2d081fda01164": {"location":"pool/contrib/d/dbab/dbab_1.6.1-1_all.deb","size":22436},
+    "391f1120434fd5f09a61c1a910e0694bbf55d7e5a2b73c8c094213b17032a467": {"location":"pool/contrib/o/ocaml-fdkaac/libfdkaac-ocaml-dynlink_0.3.3-1+b4_amd64.deb","size":28312},
     "396d8616ea9a3c024606320ee1249d0f46f52a28aa36baf7bacd9d7021a01d5c": {"location":"pool/contrib/d/diaspora-installer/diaspora-installer_0.9.0.0+debian3_all.deb","size":8404},
     "398129196f05d7968fd4ca80f9f5994110d0011600a3bf2bcb8a709fbfdfcebb": {"location":"pool/contrib/g/gemrb/gemrb-baldurs-gate_0.9.4+dfsg-1+b1_amd64.deb","size":11372},
     "39c99a088574ce49ac2a8cbb679a81d9fa24ff997fcea31b1a6bb85717b04ffd": {"location":"pool/contrib/n/nvidia-settings/nvidia-settings_550.163.01-1_amd64.deb","size":767916},
@@ -104,7 +105,8 @@
     "5992bd9abe1799ddbcfbc2a76283e6cb1a122b8d523364aa9610bea4479e51e2": {"location":"pool/contrib/o/openrct2-objects/openrct2-objects_1.8.0+dfsg-1_all.deb","size":10053780},
     "5ab7eba7e9526fa946f84e3ce70e627c9e1710e61b2e9840820abab1a63184bc": {"location":"pool/contrib/libd/libdvd-pkg/libdvd-pkg_1.6.0-1-1_all.deb","size":18312},
     "5ad419cb75a4d7a66830ba3e67f48a1fd78906ffe56d3cd0f130f466db835177": {"location":"pool/contrib/u/uqm/uqm_0.8.0+dfsg-4_amd64.deb","size":643504},
-    "6243a4a794ed7f5a8b026eb4dc037b5d37e1980261fc685b7a7a30d42547eb17": {"location":"pool/contrib/c/corsix-th/corsix-th_0.70.0-1+b1_amd64.deb","size":317124},
+    "5ee85e8a3719ec00241ad0061550ce381a154fca80684fbdf1620a3f1f22deac": {"location":"pool/contrib/c/corsix-th/corsix-th_0.70.0-1+b2_amd64.deb","size":317676},
+    "60a222889efa1fcd643d7e06057797b987e9346be7d857c211bba2cf3315a0ce": {"location":"pool/contrib/o/ocaml-fdkaac/libfdkaac-ocaml_0.3.3-1+b4_amd64.deb","size":6808},
     "649cc5a2b51f1ceb385a881df408fd0a28765055b661df419f1eb112e2843c25": {"location":"pool/contrib/g/game-data-packager/game-data-packager-runtime_89_all.deb","size":90816},
     "64f4193fd67a6d8e44b45ca09245ad3c55f0e6abc783ed176827575ce2fb7e94": {"location":"pool/contrib/s/spectemu/spectemu-x11_0.94a-23_amd64.deb","size":77996},
     "6627f9e882ee8852f434c678fc7ab13848ee970dc4e10a3c018ee94f873be7a1": {"location":"pool/contrib/g/game-data-packager/quake3-server_89_all.deb","size":35936},
@@ -112,7 +114,6 @@
     "67ab349d433f2a54685a5a85d8f47c195dd83ff2aeef74772e5330e6246b1d17": {"location":"pool/contrib/v/vice/vice_3.9+dfsg-1+b1_amd64.deb","size":8201024},
     "67bcb9321d9ccd6f00cf467c91ccb4bdfca266f97cf792b09658b1b5ca49fb12": {"location":"pool/contrib/b/bladerf/bladerf-fpga-hostedxa5_0.2025.10-2_all.deb","size":20592},
     "685f3612c5a3dcb8ebf819fe7d30a09910af361ed1b43083ecbf970eebee5f1b": {"location":"pool/contrib/z/zfs-linux/libzfsbootenv1linux_2.4.4-1_amd64.deb","size":33044},
-    "68c5a6215ca29e130a8c9129fad1ce9b9c82fc941c33e1aad5e6c43dad404db7": {"location":"pool/contrib/o/ocaml-fdkaac/libfdkaac-ocaml-dev_0.3.3-1+b2_amd64.deb","size":47304},
     "693fff68c58ae1273ad0ac37e41017c578922e4965620cd2491c1e578388111b": {"location":"pool/contrib/w/wolf4sdl/wolf4sdl_20251124-1_amd64.deb","size":245064},
     "6b5cd6a8544c7aa2be8410c8cd2c8258489ee8d802374fb6b59c42128c6911d2": {"location":"pool/contrib/c/crafty-books-medium/crafty-books-medium_1.0.debian1-7_all.deb","size":181240},
     "6b8b3e8505400d5fc79ab16b50afd9a308daa9676e438741bd0aa82bb948d4c4": {"location":"pool/contrib/libr/librem5-flash-image/librem5-flash-image_0.0.5-1_all.deb","size":11008},
@@ -192,6 +193,7 @@
     "9df5ec6957102fd6b4dcf2e984f4f9d398e05b19356aadadce6f81405fe07af3": {"location":"pool/contrib/i/indi-pentax/indi-pentax_1.0+20221221102411-6_amd64.deb","size":88968},
     "9dff0ddb844b48ea8566f42893cdc095a33d3a7a385a1e212ed5e9e57e2a01c6": {"location":"pool/contrib/z/zfs-linux/libzpool7linux_2.4.4-1_amd64.deb","size":1453544},
     "a02bb23c8a78afbdb3919f775d6f1600824bcd14814ba8327652947c59e9988e": {"location":"pool/contrib/c/cytadela/cytadela_1.1.0-5_amd64.deb","size":123324},
+    "a10cfb230a7c717c50b811d4519615b739c128e4512ba48361f950e905f76638": {"location":"pool/contrib/g/geoipupdate/geoipupdate_8.0.0-1_amd64.deb","size":2513140},
     "a1fdc57f9d14f809b2ef4f5df0cbd304baf39579177004ed043ea8998f6e5374": {"location":"pool/contrib/liby/libydpdict/libydpdict2-dev_1.0.4-3.1_amd64.deb","size":9748},
     "a49783cd22bd6643bdccdffdee791a3629dc3c7615b6f581037fec0d6695f841": {"location":"pool/contrib/i/indi-mi/indi-mi_1.8-2_amd64.deb","size":18200},
     "a550a9a921b141b3b9b5fa5822ded1622de48261edea35a42e7ac0fda6e53046": {"location":"pool/contrib/z/zfs-linux/zfs-initramfs_2.4.4-1_all.deb","size":32232},
@@ -199,6 +201,7 @@
     "a58938ee53cd694f445f50b8cf9146a0514b8ad24b1e8dfebc0b8330bc5f944c": {"location":"pool/contrib/g/gcc-doc-defaults/gccgo-doc_15.2.0-1_amd64.deb","size":3688},
     "a6b768014aba5972f4b1974791b89cfe63117399826ed2dd36c566b32d2860cb": {"location":"pool/contrib/n/nvitop/nvitop_1.5.2-1_all.deb","size":124088},
     "a72c331f3bd6b2acb4fa75428af4a7ce37e23a0f333e5bf34c05da77fbc1a5e1": {"location":"pool/contrib/g/glx-alternatives/glx-alternative-mesa_1.2.2_amd64.deb","size":4760},
+    "a7c394ced9bcc4aa52fc03a126bbb9932ff1de36d4b71e1f313c92c41e59e603": {"location":"pool/contrib/o/ocaml-fdkaac/libfdkaac-ocaml-dev_0.3.3-1+b4_amd64.deb","size":47972},
     "a81eeaebfc38a0af468069840990daaec422488c97f2af945c99d7a9d9194025": {"location":"pool/contrib/b/bladerf/bladerf-fpga-hostedxa4_0.2025.10-2_all.deb","size":20596},
     "a88e0567f0762fa1ccd02daa7e3779d6927141b7ce62c4bbbaae9205e2de332c": {"location":"pool/contrib/n/nvidia-persistenced/nvidia-persistenced_550.163.01-1_amd64.deb","size":27720},
     "a9118d56edfc15aeb882cf1bf83f89c1e09313127b7907fc3746588a3ab9f6fb": {"location":"pool/contrib/g/gemrb/gemrb-data_0.9.4+dfsg-1_all.deb","size":149308},
@@ -228,7 +231,6 @@
     "c1b2a439c6ae4300447f258d08166264e427118cfe4aee2dedc220779e3322bb": {"location":"pool/contrib/s/speech-dispatcher-contrib/speech-dispatcher-voxin_0.12.1-3_amd64.deb","size":35884},
     "c1da785822162d3a7be4954d7c6e05926253ab3b3d39d27e0001fc616297cf9b": {"location":"pool/contrib/f/festvox-mbrola/festvox-us2_1.95-5_all.deb","size":11808},
     "c4d5053511f99a8cb902e9d66378662d6ad390048bd5dbe8148483d00c1a2552": {"location":"pool/contrib/k/kinect-audio-setup/kinect-audio-setup_0.5-3_amd64.deb","size":15532},
-    "c641eda1af89734e0d36222c8cb4ccd2cf025551f0675fb76e316e5fbf4cb8c9": {"location":"pool/contrib/g/geoipupdate/geoipupdate_7.1.1-1_amd64.deb","size":2213444},
     "c6bc1224326593a4359534a81096febe0a1ebfac9330937ca90517d9bb123ffa": {"location":"pool/contrib/t/thunar-dropbox-plugin/thunar-dropbox-plugin_0.3.2-1_amd64.deb","size":9396},
     "c6f86d1aa40f6e60eaf74904c2d885aa03e30c2266a46c3fd9c21fd45a1b3417": {"location":"pool/contrib/s/shockolate/shockolate_0.8.2+git20260908+ds-1_amd64.deb","size":688640},
     "c775cbf2230da4b68f871cae87a2a2d4d21697e911182a38ac0d917f429a4a6e": {"location":"pool/contrib/m/mathjax-siunitx/mathjax-siunitx_0.1-3_all.deb","size":181932},
@@ -262,7 +264,6 @@
     "e6a82768a951b6012b600845343e04fc880ec95df9a6a7abfcb54f7c7fefa53f": {"location":"pool/contrib/b/boinc/boinc-client-nvidia-cuda_8.2.15+dfsg-10_amd64.deb","size":16224},
     "e6fb6d0913b08434f791a143ee2a0cce1ce6796ba0f010a491511c8bf8cb3248": {"location":"pool/contrib/m/muttdown/muttdown_0.4.0-4_all.deb","size":11952},
     "e7d784f3c2f04fc24e81ffc4a55cd29bae542416069c8e7f2cbdec4638c2d8ef": {"location":"pool/contrib/i/indi-sbig/indi-sbig_2.1+20221220234924-5_amd64.deb","size":32112},
-    "e884fa1274689cdb396728970a3597af6411847a7907d6b742dfe538ab77180d": {"location":"pool/contrib/o/ocaml-fdkaac/libfdkaac-ocaml-dynlink_0.3.3-1+b2_amd64.deb","size":27940},
     "e8c647632b85620f25994414938f06521bc6d4348ea4631419b1b5e5df971ff9": {"location":"pool/contrib/i/indi-fishcamp/indi-fishcamp_1.1-3_amd64.deb","size":13264},
     "e99aee86038aabe8c06e261d579ea74c3284e4dfb3edc99a2ddcf509e761c721": {"location":"pool/contrib/c/crafty-books-medtosmall/crafty-books-medtosmall_1.0.debian1-7_all.deb","size":68584},
     "e99d949c5d75d9f0853b45ac511063188b615a1cf31abfc961d14465a690d67f": {"location":"pool/contrib/z/zfs-linux/zfs-test_2.4.4-1_amd64.deb","size":28764164},

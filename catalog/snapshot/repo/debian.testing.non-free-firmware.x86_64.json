@@ -3,15 +3,15 @@
     "files": [
       {
         "out": "dists/testing/InRelease",
-        "sha256": "7e605aa1321da1949c9ae246a1872286ed5a0b5cbdca3811e23a314b3821d420",
+        "sha256": "56caae0244048df9b49f06f4fe13ed141bd7da8bf9fe6169ddb4d4d606302a5f",
         "size": 150773,
-        "url": "https://snapshot.debian.org/archive/debian/20261122T143046Z/dists/testing/InRelease"
+        "url": "https://snapshot.debian.org/archive/debian/20261128T143449Z/dists/testing/InRelease"
       },
       {
         "out": "dists/testing/non-free-firmware/binary-amd64/Packages.xz",
-        "sha256": "ab281ce40a6cee5013e4d510755b4d73f65d04ff342f8dee2ee2028ce5b2daec",
+        "sha256": "a96c119835fb154143dd259dcc22c5c5f37913176559eb65dd6e545c75573336",
         "size": 11316,
-        "url": "https://snapshot.debian.org/archive/debian/20261122T143046Z/dists/testing/non-free-firmware/binary-amd64/by-hash/SHA256/ab281ce40a6cee5013e4d510755b4d73f65d04ff342f8dee2ee2028ce5b2daec"
+        "url": "https://snapshot.debian.org/archive/debian/20261128T143449Z/dists/testing/non-free-firmware/binary-amd64/by-hash/SHA256/a96c119835fb154143dd259dcc22c5c5f37913176559eb65dd6e545c75573336"
       }
     ],
     "inline": {}
@@ -57,7 +57,6 @@
     "74648294138981113593178de4831f734e8ec6b9f15f0e337532bc54f9969186": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-binaries-qualcomm-db820c_0~20261019-1_all.deb","size":1727044},
     "74cfc7939f8792141c6e664b19f3a44105160cd9a8b9cd0071aa850d1170abcc": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-samsung_20261019-1_all.deb","size":814188},
     "75c647a8ec7c41f7294c27b0d6dc6b5c01da2b9cf12d07dea3183bb4aa5fb4fa": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-ti-connectivity_20261019-1_all.deb","size":1473220},
-    "7a384224622b2638431afeaff20fe5e33d0a5d5c1fc4eadb371da7665ff8a048": {"location":"pool/non-free-firmware/a/amd64-microcode/amd64-microcode_3.20260923.1_amd64.deb","size":505940},
     "7c1a901ddbd14fecc49efcc2dc77b84fcae348e1b070879810a0217ad5a79815": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-binaries_0~20261019-1_all.deb","size":19672},
     "83be98345d5d4b18db92ed69d122bfbc0169209c3b7e02a3a4d1a556ca6e2f4a": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-amd-graphics_20261019-1_all.deb","size":16549228},
     "866aaba1a0e1bfbd0b013a829d0a919072b144256f20d51df8366e4e81c65410": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-netxen_20261019-1_all.deb","size":1301800},
@@ -65,7 +64,6 @@
     "9674f8a50cf80d9dd3e0b3ba06383f3cc30149388509d96f6c4b7a3147773cab": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-cavium_20261019-1_all.deb","size":708940},
     "99590226337000f50fe91fadc32ff399afa0ca0c29ade3b22e1284adf29cdf59": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-intel-misc_20261019-1_all.deb","size":3268296},
     "9d46393322be278016c32fa5c69af654f92c8ede82027701add96af22de0b4a3": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-iwlwifi_20261019-1_all.deb","size":26664344},
-    "9e215abb588e9adadf69a67107736fc2fa108ef3f17fa93589919c5e66ffe209": {"location":"pool/non-free-firmware/r/raspi-firmware/raspi-firmware_1.20260408+ds-1_all.deb","size":5019928},
     "a05218442da1107906e177c634d03b72f30d8f1232c9fde22d0c2fe248fedea5": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-binaries-qualcomm-sa8775p-ride_0~20261019-1_all.deb","size":11114504},
     "a58861b60da8dd3f7917b6497baf4180b43f85eed9b02e70ae22907f1872d9eb": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-bnx2x_20261019-1_all.deb","size":1765988},
     "a658b6f8f8d8929251ac41cd4a71bb9148db10a5c5e462092f05b8c5c6c80f79": {"location":"pool/non-free-firmware/l/live-tasks-non-free-firmware/live-task-non-free-firmware-pc_12.0.1_all.deb","size":2224},
@@ -76,6 +74,7 @@
     "ba682c521b9077fdac93f096d6b96aa7a5a9977eb276876ae478f09e997a765e": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-binaries-thundercomm-rb1_0~20261019-1_all.deb","size":2096372},
     "ba7f50106e0a67e8b7fc5963ace0602834984b187dde857209ba5e4224e4baf2": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-binaries-qualcomm-qcs615-ride_0~20261019-1_all.deb","size":1659192},
     "c037dbbf9f8a0398f9254bb4d1f6192a6bd54036d70e56f7dbf749f133ba2cbb": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-config-qualcomm-db410c_0~20261019-1_all.deb","size":17652},
+    "c53bd005f5cd1aa510a894e703ba0264f6c5d0d45ca13576082d1db65e947fd5": {"location":"pool/non-free-firmware/a/amd64-microcode/amd64-microcode_3.20261118.1_amd64.deb","size":516744},
     "c6a681be80c1d09fb3f21d54fa16e8895ee0748468169855adc8656f7a462ff1": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-binaries-thundercomm-rb3gen2_0~20261019-1_all.deb","size":7406344},
     "caa9bd144a3a25e82d1c6385d01e036caba33b3efe1520286e93a01a794d1bbb": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-netronome_20261019-1_all.deb","size":1770628},
     "cca125b3f7624e996b1c0994b4f126bd7de18bc02d36ef1c4d64ba6bdc6336a1": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-binaries-qualcomm-mahua-crd_0~20261019-1_all.deb","size":19300},
@@ -88,6 +87,7 @@
     "e063cdbf4d89c739985f4ef62724d99e64c828b96dbc4886f8401a54c6ec1f54": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-binaries-qualcomm-lemans-draco-evk_0~20261019-1_all.deb","size":19352},
     "e44cf97c5cd44657fe80f4bc625994c362800f54a3934fdafd43908bf1f04408": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-brcm80211_20261019-1_all.deb","size":5385340},
     "e856bae32f62fcd9cb7c063262bb4039e9fa2ebc3240c212580882dd0d32d3a9": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-binaries-radxa-dragon-q6a_0~20261019-1_all.deb","size":8844468},
+    "e86e2c81e0daae262a485608a5701c38fe22e43390296b834bde5a2c149385a7": {"location":"pool/non-free-firmware/r/raspi-firmware/raspi-firmware_1.20260915-1_all.deb","size":4986660},
     "e881998487a4dbec6b51385198e3ebbcbee0ec6a0e17a3f5278127f7925ecbe3": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-qcom-soc_20261019-1_all.deb","size":29310268},
     "ea70ec0d9f9475b27e2de633e7b267bfae6fe8af72f56bf1189a211117948233": {"location":"pool/non-free-firmware/l/linux-board-support-package-rb5/firmware-qcom-rb5_0~20210331-v4-1_all.deb","size":10593524},
     "eb8608af9ac6ddec0a68c6398a94318313e7c559fc6c9b435395d03991b46e54": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-binaries-qualcomm-sa8797p-ride-embedded_0~20261019-1_all.deb","size":13707096},
