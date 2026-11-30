@@ -32,16 +32,6 @@ export_file(
 )
 
 export_file(
-    name = "configure.sh",
-    src = "configure.sh",
-)
-
-export_file(
-    name = "configure.py",
-    src = "configure.py",
-)
-
-export_file(
     name = "manifest_check.py",
     src = "manifest_check.py",
 )
@@ -70,18 +60,18 @@ image.archive(
         # `$(...)`, so the shell substitution is escaped.
         image.ops.run(["/usr/bin/bash", "-c", "echo built-by-\\$(echo tine) > /etc/tine/marker"], chroot = True),
         # A repository-owned script, run inside the image. The project is mounted there, so
-        # `$(location)` names the script and its data exactly as it would outside.
+        # image.ops.source() and `$(location)` name the script and its data exactly as they would outside.
         image.ops.run(
             [
                 "/usr/bin/bash",
-                "$(location :configure.sh)",
+                image.ops.source("configure.sh"),
                 "$(location :marker.txt)",
                 "from-script-argument",
             ],
             chroot = True,
         ),
         # The same, in python, which this image does not install: the interpreter is Buck's own.
-        image.ops.python(["$(location :configure.py)", "$(location :marker.txt)", "from-python-argument"], chroot = True),
+        image.ops.python([image.ops.source("configure.py"), "$(location :marker.txt)", "from-python-argument"], chroot = True),
         # Unchrooted, the same interpreter sees the image at /buildroot, like any box command.
         image.ops.python(["-c", "from pathlib import Path; Path('/buildroot/etc/tine/from-python-box').write_text('x\\n')"]),
         # Ensure we don't leak the /tine sandbox mount into image builds
