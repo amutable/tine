@@ -172,6 +172,40 @@ class TestImageWrites(unittest.TestCase):
             self.assertFalse((tree / "cache.pyc").exists())
         self.assertTrue((self.project / "cache.pyc").exists())
 
+    def test_a_copied_layer_keeps_its_metadata(self) -> None:
+        # A copy whose source is the stores of a layer restores the tree of the layer at the
+        # destination. Capture a tree with a hardlink, a private mode and an extended attribute into
+        # two stores in the project, copy the stores into an image and check that the restored tree
+        # keeps the hardlink, the mode and the extended attribute. Then check that a copy into a
+        # directory that is not empty fails.
+        tree = self.scratch / "tree"
+        tree.mkdir()
+        (tree / "file").write_text("lower")
+        lower = self.project / "lower"
+        storage.capture(storage.Root(tree), lower, epoch=CAPTURE_EPOCH)
+        (tree / "private").write_text("upper")
+        (tree / "private").chmod(0o600)
+        os.link(tree / "private", tree / "linked")
+        os.setxattr(tree / "private", "user.test", b"value")
+        upper = self.project / "upper"
+        storage.capture(storage.Root(tree), upper, [str(lower)], epoch=CAPTURE_EPOCH)
+
+        self._build([["copy", ["lower", "upper"], "/usr/share/copied"]])
+
+        with storage.root(uapi16.Snapshot([self.out])) as restored:
+            copied = restored.path / "usr/share/copied"
+            self.assertEqual((copied / "file").read_text(), "lower")
+            self.assertEqual((copied / "private").read_text(), "upper")
+            self.assertEqual(stat.S_IMODE((copied / "private").stat().st_mode), 0o600)
+            self.assertTrue((copied / "private").samefile(copied / "linked"))
+            self.assertEqual(os.getxattr(copied / "private", "user.test"), b"value")
+
+        # The first copy creates files in /copied, so the second copy into /copied fails.
+        self.out = self.scratch / "again"
+        self.out.mkdir()
+        with self.assertRaisesRegex(SystemExit, "missing or empty directory"):
+            self._build([["copy", ["lower"], "/copied"], ["copy", ["upper"], "/copied"]])
+
     def test_commands_see_inherited_metadata_and_can_override_it(self) -> None:
         # Capture before artifact copying, then check a command sees the original metadata and
         # explicit hardlinks. Its metadata changes must become authoritative in the child snapshot.

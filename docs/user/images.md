@@ -16,9 +16,10 @@ clears. Every file in an image is owned by uid and gid 0, so a setgid `tty` bina
 the root group. Replace suid and sgid executables with socket-activated services and other safer
 alternatives.
 
-`image.ops.copy` gives a copied file mode 0755 if it is executable and 0644 otherwise, and creates missing
-directories with mode 0755. git only stores the executable bit, so the image doesn't depend on the umask of
-your checkout. To give a file another mode, run `chmod` in an `image.ops.run()` operation.
+When `image.ops.copy` copies a file from the project or from a target, it gives the file mode 0755 if it is
+executable and 0644 otherwise, and creates missing directories with mode 0755. git only stores the executable
+bit, so the image doesn't depend on the umask of your checkout. A copy of an `image.layer()` keeps the modes of
+the layer instead. To give a file another mode, run `chmod` in an `image.ops.run()` operation.
 
 Image operations see the modes, modification times, user extended attributes and explicit hardlinks of their
 parent snapshot. Snapshots keep nanosecond timestamps, and capture clamps them to `SOURCE_DATE_EPOCH`. Cpio
@@ -247,9 +248,12 @@ and persists exactly one snapshot:
   at `/buildroot` or has it as its own root; in the chrooted case nothing of the interpreter reaches the
   snapshot, because the project bind carrying it lives under `/run`.
 - `image.ops.copy` introduces a declared Buck artifact at an absolute image path; `image.ops.mkdir` and
-  `image.ops.symlink` mutate the same root. `image.ops.remove` treats its absolute path as a glob pattern,
-  including recursive `**`, and removes every matching file, symlink, or directory tree. A pattern that
-  matches nothing does nothing.
+  `image.ops.symlink` mutate the same root. Given an `image.layer()` target, `image.ops.copy` copies the tree
+  of the layer, including the files of its parents, with the modes, extended attributes and hardlinks it has
+  in the layer. The destination must be missing or an empty directory, and it gets the mode of the root
+  directory of the layer. A product such as an `image.archive()` or a DDI is copied as its file.
+  `image.ops.remove` treats its absolute path as a glob pattern, including recursive `**`, and removes every
+  matching file, symlink, or directory tree. A pattern that matches nothing does nothing.
 - `image.ops.depmod()`, `image.ops.hwdb()`, `image.ops.locale_gen()` and `image.ops.preset()` build the state
   installed packages only describe (below).
 - `image.ops.install_from` installs what another target needs and applies the operations it attaches (see

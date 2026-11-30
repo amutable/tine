@@ -25,6 +25,7 @@ import finalize
 import installer
 import rootfs
 import storage
+import uapi16
 from isolation import AT_FDCWD, Bind, Close, open_directory
 
 
@@ -135,6 +136,16 @@ def _copy(source: Path, destination: Path) -> None:
         if destination.is_dir() and not destination.is_symlink():
             util.fail(f"cannot replace directory {destination} with file {source}")
         _copy_file(source, destination)
+
+
+def _restore(stores: list[Path], destination: Path) -> None:
+    # storage.restore() overwrites an existing regular file and writes through an existing symlink.
+    # A copy into a destination with existing entries would therefore silently change files of the image.
+    if destination.is_symlink() or (
+        destination.exists() and (not destination.is_dir() or any(destination.iterdir()))
+    ):
+        util.fail(f"image copy of a layer needs a missing or empty directory at {destination}")
+    storage.restore(uapi16.Snapshot(stores), destination)
 
 
 def _merge_os_release(raw_fields: object) -> None:
@@ -327,6 +338,10 @@ def _apply(value: object, target: Path) -> None:
                 util.fail(f"image copy source must be a relative project path: {source!r}")
             with _project_chroot(target):
                 _copy(Path(PROJECT) / source, _destination(destination))
+        case ["copy", list(stores), str(destination)]:
+            # The rule passes the snapshot stores of an image layer instead of a single source.
+            with _project_chroot(target):
+                _restore([Path(PROJECT) / cast(str, store) for store in stores], _destination(destination))
         case ["os_release", raw_fields]:
             with rootfs.chroot(target):
                 _merge_os_release(raw_fields)

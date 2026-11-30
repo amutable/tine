@@ -36,6 +36,7 @@ python.binary(
         "//package:installer",
         "//rootfs:rootfs",
         "//rootfs:storage",
+        "//uapi16:uapi16",
     ],
     visibility = ["PUBLIC"],
 )
