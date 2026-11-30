@@ -1187,6 +1187,84 @@ class TestGlibcLoader(unittest.TestCase):
             tine.glibc_loader()
 
 
+class TestCleanStaleOutputs(unittest.TestCase):
+    """tine cleans stale Buck outputs at most once a day, before a command that runs actions."""
+
+    NOW = 2_000_000_000.0
+    DAY = 24 * 60 * 60
+
+    @override
+    def setUp(self) -> None:
+        self.root = scratch(self)
+        # A Buck that records each argument vector it runs with, and exits with the status in `status`.
+        self.buck2 = self.root / "buck2"
+        self.buck2.write_text(
+            '#!/bin/sh\necho "$*" >>"$0.calls"\nexit "$(cat "$0.status" 2>/dev/null || echo 0)"\n'
+        )
+        self.buck2.chmod(0o755)
+        patched = unittest.mock.patch.dict(os.environ, {"BUCK2_BINARY": str(self.buck2)})
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def calls(self) -> list[str]:
+        path = self.buck2.with_name("buck2.calls")
+        return path.read_text().splitlines() if path.exists() else []
+
+    def clean(self, isolation: str | None = None, now: float = NOW) -> str:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            tine.clean_stale_outputs(self.root, isolation, now)
+        return stderr.getvalue()
+
+    def stamp(self, isolation: str = tine.DEFAULT_ISOLATION) -> Path:
+        return self.root / f"{tine.CLEAN_STALE_STAMP}.{isolation}"
+
+    def test_first_command_cleans_and_records_it(self) -> None:
+        # Without a stamp, tine has never cleaned the isolation dir. It must delete what no command used
+        # within the age and record the time in a stamp.
+        self.clean()
+        self.assertEqual(self.calls(), [f"--no-buckd clean --no-event-log --stale {tine.CLEAN_STALE_AGE}s"])
+        self.assertEqual(self.stamp().stat().st_mtime, self.NOW)
+
+    def test_a_recent_cleaning_is_not_repeated(self) -> None:
+        # A cleaning less than a period ago must keep the next command from running another one.
+        self.clean()
+        self.clean(now=self.NOW + tine.CLEAN_STALE_PERIOD - 1)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_the_age_counts_from_the_last_cleaning(self) -> None:
+        # After a break of ten days, the cleaning must keep what the commands before the break used, so the
+        # age it passes grows by the time since the last cleaning.
+        self.clean()
+        later = self.NOW + 10 * self.DAY
+        self.clean(now=later)
+        self.assertEqual(
+            self.calls()[1],
+            f"--no-buckd clean --no-event-log --stale {tine.CLEAN_STALE_AGE + 10 * self.DAY}s",
+        )
+        self.assertEqual(self.stamp().stat().st_mtime, later)
+
+    def test_each_isolation_dir_is_cleaned_on_its_own(self) -> None:
+        # Every isolation dir has its own outputs, so a cleaning of the default one must not stand in for
+        # another, and the other's cleaning must name its isolation dir.
+        self.clean()
+        self.clean(isolation="other")
+        self.assertEqual(
+            self.calls()[1],
+            f"--no-buckd --isolation-dir other clean --no-event-log --stale {tine.CLEAN_STALE_AGE}s",
+        )
+        self.assertTrue(self.stamp("other").exists())
+
+    def test_a_failed_cleaning_is_reported_and_not_retried_at_once(self) -> None:
+        # A Buck that fails to clean must not fail the command that follows. tine reports the failure and
+        # tries again a period later rather than on every command.
+        self.buck2.with_name("buck2.status").write_text("1")
+        stderr = self.clean()
+        self.assertIn("cleaning stale Buck outputs failed", stderr)
+        self.clean(now=self.NOW + 1)
+        self.assertEqual(len(self.calls()), 1)
+
+
 class TestNamespaces(MountTestCase):
     """Create and inspect bind mounts in child-process namespaces."""
 
@@ -1983,8 +2061,16 @@ class TestBuckCommand(unittest.TestCase):
         execve: list[object] = []
         self.served: list[object] = []
         self.bound: list[object] = []
+        self.cleaned: list[str | None] = []
         with contextlib.ExitStack() as patches:
             patch = unittest.mock.patch.object
+            patches.enter_context(
+                patch(
+                    tine,
+                    "clean_stale_outputs",
+                    side_effect=lambda _root, isolation, _now: self.cleaned.append(isolation),
+                )
+            )
             patches.enter_context(
                 patch(tine, "bind_glibc_loader", side_effect=lambda: self.bound.append(len(self.served)))
             )
@@ -2249,6 +2335,16 @@ class TestBuckCommand(unittest.TestCase):
             self.assertTrue(execve)
             self.assertEqual(os.environ["HOME"], str(self.root / tine.HOME))
         self.assertTrue((self.root / tine.HOME).is_dir())
+
+    def test_only_a_command_that_runs_actions_cleans_stale_outputs(self) -> None:
+        # A build cleans the stale outputs of the isolation dir it runs in. A command that runs no actions,
+        # such as `targets` or completion, must not wait for a cleaning.
+        with self.running():
+            tine.buck_command(["build", "//x"])
+            tine.buck_command(["--isolation-dir", "other", "build", "//x"])
+            tine.buck_command(["targets", "//x"])
+            tine.buck_command(["complete", "--target=//x"])
+        self.assertEqual(self.cleaned, [None, "other"])
 
     def test_a_run_with_a_home_keeps_it(self) -> None:
         home = scratch(self, "tine-home.")
