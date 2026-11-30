@@ -64,7 +64,7 @@ image.archive(
     ops = [
         image.ops.run(["/usr/bin/mkdir", "-p", "/buildroot/etc/tine"]),
         image.ops.run(["/usr/bin/cp", "$(location :marker.txt)", "/buildroot/etc/tine/from-location"]),
-        # image.ops.copy() takes a source directly, so it needs no $(location) around the label.
+        # image.ops.copy() takes the label directly, so it needs no $(location) around it.
         image.ops.copy(":marker.txt", "/etc/tine/from-copy"),
         # A chrooted command runs with the image's own binaries. Buck's macro parser claims
         # `$(...)`, so the shell substitution is escaped.
@@ -120,6 +120,29 @@ image.archive(
     name = "chained",
     parent = ":chained-child.layer",
     format = "tar",
+)
+
+# A copy of a layer contains the tree of the layer, with the files of its parents.
+image.archive(
+    name = "copied-layer",
+    parent = ":chained-base",
+    ops = [image.ops.copy(":chained-child.layer", "/usr/share/tine/chained")],
+    format = "tar",
+)
+
+# The copy contains the file that the layer adds and the file it keeps from its parent, and leaves out
+# the file that the layer removes.
+box.sh_test(
+    name = "copied-layer-test",
+    labels = ["image"],
+    box = "@tine//tools:dev.box",
+    script = """
+grep -q '"name":"usr/share/tine/chained/etc/tine/from-child"' "$1"
+grep -q '"name":"usr/share/tine/chained/etc/tine/from-base-kept"' "$1"
+! grep -q '"name":"usr/share/tine/chained/etc/tine/from-base-gone"' "$1"
+""",
+    args = ["$(location :copied-layer[manifest])"],
+    distro = _FEDORA,
 )
 
 # One layer installs packages and runs commands.

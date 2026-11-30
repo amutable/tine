@@ -237,6 +237,11 @@ def image_providers(
         image.sbom,
     ] + extra
 
+# Only an `image.layer()` target provides ImageLayerInfo. `image.ops.copy()` copies the tree of a target that
+# provides it, and copies every other target as its default output. A product such as an archive provides
+# ImageInfo as well, so ImageInfo can't tell a layer from a product.
+ImageLayerInfo = provider(fields = {})
+
 ImageInstallInfo = provider(
     doc = "Packages and operations a target contributes to any image installing it.",
     fields = {
@@ -308,12 +313,26 @@ def _remove(path: Selectable) -> LayerOperation:
     return ("remove", path)
 
 def _copy(source: SelectableArtifact | None, destination: Selectable) -> LayerOperation:
-    """Copy a declared artifact to an absolute path in the image.
+    """Copy a declared artifact or the tree of an image layer to an absolute path in the image.
+
+    A layer's tree keeps the modes, extended attributes and hardlinks it has in the layer. The destination
+    must not exist yet or be an empty directory, and it gets the mode of the layer's root directory.
 
     A `select()` may resolve `source` to `None`, in which case nothing is copied: that is how a
     tree only some distributions ship is one operation rather than a target per distribution.
     """
     return ("copy", source, destination)
+
+def _copy_source(source: Dependency | Artifact) -> Artifact | list[Artifact]:
+    """Resolve the source of a copy to an artifact, or to the snapshot stores of an image layer."""
+    if isinstance(source, Artifact):
+        return source
+    if source.get(ImageLayerInfo) != None:
+        return source[ImageInfo].layers
+    outputs = source[DefaultInfo].default_outputs
+    if len(outputs) != 1:
+        fail("image copy: {} must have exactly one default output, not {}".format(source.label, len(outputs)))
+    return outputs[0]
 
 def _install_from(target: str) -> LayerOperation:
     """Install what an `image_install()` target needs and apply the operations it attaches."""
@@ -332,9 +351,10 @@ def expand_install_from(ops: list[typing.Any]) -> (list[str], list[typing.Any]):
             info = operation[1][ImageInstallInfo]
             packages += info.packages
             expanded += info.operations
-        elif operation[0] == "copy" and operation[1] == None:
-            # A select chose no source for this configuration.
-            pass
+        elif operation[0] == "copy":
+            # A select can choose no source for this configuration.
+            if operation[1] != None:
+                expanded.append(("copy", _copy_source(operation[1]), operation[2]))
         else:
             expanded.append(operation)
     return packages, expanded
@@ -764,7 +784,9 @@ IMAGE_OPERATION_ATTR = attrs.one_of(
     ),
     attrs.tuple(
         attrs.enum(["copy"]),
-        attrs.option(attrs.source(allow_directory = True)),
+        # A label coerces as a dependency, so that expand_install_from() can tell a layer from other
+        # targets. A project path is not a label and coerces as a source.
+        attrs.option(attrs.one_of(attrs.dep(), attrs.source(allow_directory = True))),
         attrs.string(),
     ),
     attrs.tuple(
@@ -835,6 +857,7 @@ def _image_impl(ctx: AnalysisContext) -> list[Provider]:
     return image_providers(
         default_outputs = image.layers[-1:],
         image = image,
+        extra = [ImageLayerInfo()],
     )
 
 _image = rule(
@@ -901,9 +924,12 @@ def _image_install_impl(ctx: AnalysisContext) -> list[Provider]:
     copies = {}
     for operation in operations:
         if operation[0] == "copy":
-            copies[operation[1].short_path] = operation[1]
+            # Stores of different targets can have the same short path, such as `snapshot`. The copies are
+            # therefore keyed by artifact.
+            for source in operation[1] if isinstance(operation[1], list) else [operation[1]]:
+                copies[source] = None
     return [
-        DefaultInfo(default_outputs = [copies[path] for path in sorted(copies)]),
+        DefaultInfo(default_outputs = list(copies)),
         ImageInstallInfo(
             operations = operations,
             packages = sorted({package: None for package in ctx.attrs.packages + from_targets}),
