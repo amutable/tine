@@ -83,6 +83,24 @@ def _run(tag: str, raw_cmd: object, raw_env: object, cwd: str | None = None) -> 
         util.fail(f"image op `{tag} {cmd}` failed (rc={rc})")
 
 
+def _check_untracked(raw_cmd: object, raw_inputs: list[object]) -> None:
+    # The command runs in the project, so a relative argument can name a file of the project. Buck only
+    # rebuilds the image when an input changes, and a plain argument is not an input. Without this check,
+    # an edit of the file would leave the cached image unchanged.
+    if not isinstance(raw_cmd, list):
+        return
+    for index, arg in enumerate(raw_cmd):
+        if index in raw_inputs or not isinstance(arg, str) or not arg or arg.startswith("/"):
+            continue
+        if PurePosixPath(arg).parts[0] == "buck-out":
+            continue
+        if Path(arg).is_file():
+            util.fail(
+                f"image op argument {arg!r} names a file of the project, but Buck doesn't track it. "
+                "Pass it with image.ops.source() or $(location)."
+            )
+
+
 def _destination(value: str) -> Path:
     path = PurePosixPath(value)
     if not path.is_absolute() or ".." in path.parts:
@@ -326,7 +344,8 @@ def _install(install: LayerInstall, target: Path, scratch: Path) -> None:
 def _apply(value: object, target: Path) -> None:
     operation = _operation(value)
     match operation:
-        case ["run", raw_cmd, raw_env, bool(chroot)]:
+        case ["run", raw_cmd, raw_env, bool(chroot), list(raw_inputs)]:
+            _check_untracked(raw_cmd, raw_inputs)
             if not chroot:
                 _run("run", raw_cmd, raw_env)
             else:

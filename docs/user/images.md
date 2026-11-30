@@ -246,11 +246,14 @@ and persists exactly one snapshot:
 - `image.ops.run([...])` executes a command against the image. By default the box supplies the userspace and
   the image is mounted at `/buildroot`; with `chroot = True` the command runs inside the image with its
   own binaries instead. Either takes an `env` argument that overlays variables on that command's
-  environment. An argument names a build artifact by being one, or by spelling `$(location //target)` in
-  a BUCK file, and it resolves the same in both modes: a chrooted command gets the project bind-mounted
-  read-only at a fixed path under `/run`, which is also its working directory. Write generated files
-  to paths in the image rather than to the working directory. Running a script the repository
-  owns is therefore just `image.ops.run(["/usr/bin/bash", "$(location :setup.sh)"], chroot = True)`. Buck's
+  environment. An argument names a build artifact by being one, by spelling `$(location //target)` in
+  a BUCK file, or by naming a file of the BUCK file's package with `image.ops.source("setup.sh")`. Buck
+  rebuilds the image when such a file changes. A plain argument that names a file of the project fails the
+  build, because Buck wouldn't rebuild the image when the file changes. Arguments resolve the same in both
+  modes: a chrooted command gets the project bind-mounted read-only at a fixed path under `/run`, which is
+  also its working directory. Write generated files to paths in the image rather than to the working
+  directory. To run a script of the package, use
+  `image.ops.run(["/usr/bin/bash", image.ops.source("setup.sh")], chroot = True)`. Buck's
   macro parser claims `$(...)`, so a shell substitution has to be written `\$(...)`; an unescaped one fails
   to parse rather than silently reaching the shell.
 - `image.ops.python([...])` runs a python script against the image without the image needing python: it is an

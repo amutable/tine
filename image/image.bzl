@@ -262,7 +262,7 @@ SelectableArtifact = str | Artifact | Select
 
 # Operations replayed by the layer driver.
 
-def _run(cmd: list[SelectableArtifact] | Select, env: dict[str, Selectable] = {}, chroot: bool | Select = False) -> LayerOperation:
+def _run(cmd: list[SelectableArtifact | tuple] | Select, env: dict[str, Selectable] = {}, chroot: bool | Select = False) -> LayerOperation:
     """Run `cmd` against the image, either with the box's tooling or the image's own.
 
     By default the box supplies the userspace and the image is mounted at /buildroot. With
@@ -271,13 +271,15 @@ def _run(cmd: list[SelectableArtifact] | Select, env: dict[str, Selectable] = {}
     either way and a script the repository owns can simply be run. A chrooted command writes its outputs
     to paths in the image because its project working directory is read-only.
 
-    An argument names a build artifact by being one, or by spelling `$(location //target)` in a
-    BUCK file. Buck's macro parser claims `$(...)`, so a shell substitution has to be written
+    An argument names a build artifact by being one, by spelling `$(location //target)` in a
+    BUCK file, or by naming a file of the BUCK file's package with `image.ops.source()`. A plain argument
+    that names a file of the project fails the build, because Buck doesn't rebuild the image when such a
+    file changes. Buck's macro parser claims `$(...)`, so a shell substitution has to be written
     `\\$(...)`; an unescaped one fails to parse rather than reaching the shell.
     """
     return ("run", cmd, _environment(env), chroot)
 
-def _python(cmd: list[SelectableArtifact], env: dict[str, Selectable] = {}, chroot: bool | Select = False) -> LayerOperation:
+def _python(cmd: list[SelectableArtifact | tuple], env: dict[str, Selectable] = {}, chroot: bool | Select = False) -> LayerOperation:
     """Run a python script against the image, with the interpreter Buck already pins.
 
     `chroot` picks the image's view exactly as it does for `run`: mounted at /buildroot by default,
@@ -292,6 +294,10 @@ def _python(cmd: list[SelectableArtifact], env: dict[str, Selectable] = {}, chro
     if not cmd:
         fail("python: cmd must not be empty")
     return ("python", cmd, _environment(env), chroot)
+
+def _source(path: str) -> tuple:
+    """Name a file of the BUCK file's package as an argument of `run` or `python`."""
+    return ("source", path)
 
 def _environment(env: dict[str, Selectable]) -> dict[str, Selectable]:
     return {name: env[name] for name in sorted(env)}
@@ -483,6 +489,7 @@ ops = struct(
     write_file = _write_file,
     remove = _remove,
     copy = _copy,
+    source = _source,
     merge_os_release = _merge_os_release,
     install_systemd_boot = _install_systemd_boot,
     depmod = _depmod,
@@ -498,12 +505,19 @@ def _encode_operation(operation: LayerOperation, python: Dependency) -> LayerOpe
     # -B: the script and its imports are project sources, which no build may write bytecode into.
     prefix = [specs.executable(python), "-B"] if operation[0] == "python" else []
 
-    # A box argument is a plain string, an artifact, or a resolved $(location) macro.
+    # A box argument is a plain string, an artifact, a source, or a resolved $(location) macro.
+    arguments = prefix + [argument[1] if isinstance(argument, tuple) else argument for argument in operation[1]]
+
+    # The driver fails on a plain argument that names a file of the project. It skips the indexes of
+    # the arguments that Buck tracks as inputs. A $(location) macro resolves to a path below buck-out,
+    # which the driver skips as well.
+    inputs = [index for index, argument in enumerate(arguments) if index < len(prefix) or isinstance(argument, Artifact)]
     return (
         "run",
-        prefix + [specs.argument(argument) for argument in operation[1]],
+        [specs.argument(argument) for argument in arguments],
         operation[2],
         operation[3],
+        inputs,
     )
 
 def _install_specs(
@@ -760,7 +774,7 @@ IMAGE_OPERATION_ATTR = attrs.one_of(
     # the same command with the interpreter the rule holds in front of it.
     attrs.tuple(
         attrs.enum(["run", "python"]),
-        attrs.list(attrs.arg()),
+        attrs.list(attrs.one_of(attrs.tuple(attrs.enum(["source"]), attrs.source()), attrs.arg())),
         attrs.dict(attrs.string(), attrs.string()),
         attrs.bool(),
     ),
