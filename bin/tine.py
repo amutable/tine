@@ -1886,6 +1886,62 @@ def before_shim(root: Path, settings: dict[str, dict[str, object]], isolation: s
     return buck2_argv(*([FLAG_ISOLATION, isolation] if isolation else []))
 
 
+# Buck loads its whole materializer state when a daemon starts, and tine starts one for every command, so
+# every command slows down with the number of outputs the state tracks. A rebuilt output that moved to a new
+# content hash keeps its old copy until a stale clean removes it, and Buck only runs one on its own after a
+# daemon has run for 12 hours.
+CLEAN_STALE_PERIOD = 24 * 60 * 60
+CLEAN_STALE_AGE = 3 * 24 * 60 * 60
+CLEAN_STALE_STAMP = f"{HOME}/tine-clean-stale"
+# The isolation dir Buck uses when neither `--isolation-dir` nor BUCK_ISOLATION_DIR names one.
+DEFAULT_ISOLATION = "v2"
+
+
+def clean_stale_outputs(root: Path, isolation: str | None, now: float) -> None:
+    """Delete the outputs of an isolation dir that no command used recently, at most once a period.
+
+    The modification time of a stamp per isolation dir records when tine last cleaned it.
+    """
+    import subprocess
+
+    stamp = root / f"{CLEAN_STALE_STAMP}.{isolation or DEFAULT_ISOLATION}"
+    try:
+        last: float | None = stamp.stat().st_mtime
+    except FileNotFoundError:
+        last = None
+    if last is not None and now - last < CLEAN_STALE_PERIOD:
+        return
+    # Every command bumps the access times of the outputs it uses. Counting the age from the last cleaning
+    # keeps what a checkout used before a break that is longer than the age.
+    age = CLEAN_STALE_AGE + (now - last if last is not None else 0)
+    # Before cleaning, so that commands started in the meantime don't clean too.
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.touch()
+    os.utime(stamp, (now, now))
+    print(f"tine: deleting Buck outputs that no command used in {age / 86400:.0f} days", file=sys.stderr)
+    # Without an event log of its own, the cleaning can't take the place of the command that follows as the
+    # latest command that `buck log` reports on. Buck orders logs by the second their command started, and by
+    # command name within a second when the filesystem records no creation time.
+    clean = buck2_argv(
+        *([FLAG_ISOLATION, isolation] if isolation else []),
+        "clean",
+        "--no-event-log",
+        "--stale",
+        f"{age:.0f}s",
+    )
+    # A failed cleaning costs disk and startup time, so the command runs anyway.
+    try:
+        # Its report would mix into the output of the command that follows.
+        result = subprocess.run(
+            clean, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+        )
+    except OSError as error:
+        print(f"tine: cleaning stale Buck outputs failed: {error}", file=sys.stderr)
+        return
+    if result.returncode != 0:
+        print(f"tine: cleaning stale Buck outputs failed:\n{result.stderr}", file=sys.stderr)
+
+
 def buck_command(argv: list[str]) -> None:
     # Buck stores no directory mode and creates the directories of its outputs with its own umask.
     # Images copy those outputs, so their modes must not depend on the umask of the user.
@@ -1936,6 +1992,10 @@ def buck_command(argv: list[str]) -> None:
     # run, so even an inherited BUCK_ISOLATION_DIR is overridden.
     if command.subcommand == "complete" and not command.own_isolation:
         argv = [FLAG_ISOLATION, ISOLATION_COMPLETE, *argv]
+    if command.subcommand not in BUCK_COMMAND_NO_ACTION:
+        import time
+
+        clean_stale_outputs(root, command.isolation, time.time())
     buck = buck2_argv(*argv)
     try:
         os.execv(buck[0], buck)
