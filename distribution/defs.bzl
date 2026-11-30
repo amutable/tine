@@ -319,6 +319,20 @@ def by_distribution(values: dict[str, typing.Any]) -> Select:
     """
     return select({_condition(key): value for key, value in values.items()})
 
+def packages(common: list[str], selected: dict[str, list[str]]) -> Select:
+    """Return `common` plus the packages that `selected` lists for the family and the release that a build chooses.
+
+    `selected` is keyed like `distribution.select()`. The packages of a release key add to the packages of
+    its family key. A distribution whose family has no key gets the packages of the `DEFAULT` key, if
+    `selected` has one.
+    """
+
+    # Buck picks only the most specific matching key of one select(), so the family keys and the release
+    # keys go into separate selects.
+    families = {key: value for key, value in selected.items() if key == "DEFAULT" or key in FAMILIES}
+    releases = {key: value for key, value in selected.items() if key not in families}
+    return common + by_distribution({"DEFAULT": []} | families) + by_distribution({"DEFAULT": []} | releases)
+
 def release_target(role: str) -> Select:
     """Return a `select()` of the catalog target `role`, such as `box`, of the release that a build chooses.
 
@@ -511,6 +525,7 @@ distribution = struct(
     for_package = for_package,
     new = new,
     package_manager = package_manager,
+    packages = packages,
     release_name = release_name,
     release_target = release_target,
     set_for_package = set_for_package,

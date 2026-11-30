@@ -146,3 +146,24 @@ The box is configured for its release's distribution, so `distribution.select()`
 release's family, as it does in an image. A key such as `debian.testing` names one release, and Buck picks it
 over the key of its family. If no key matches, the build fails with an error that names the box and lists the
 keys. If the release's repositories do not contain a listed package, resolving the box fails.
+
+When most packages have the same name everywhere, `distribution.packages()` takes them as a common list. It
+adds the packages of the family key and the packages of the release key, such as `debian.testing`. A
+distribution whose family has no key gets no family packages:
+
+```Starlark
+box.new(
+    name = "dev.box",
+    packages = distribution.packages(
+        ["git", "meson"],
+        {
+            "debian": ["python3-yaml"],
+            "fedora": ["python3-pyyaml"],
+        },
+    ),
+    release = "catalog//:debian.testing.release",
+)
+```
+
+A `.bzl` file can call `distribution.select()` and `distribution.packages()` too, so a project can keep its
+package lists in a `.bzl` file and load them from its `BUCK` files.
