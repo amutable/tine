@@ -87,6 +87,7 @@ box.new(
             "e2fsprogs",
             "erofs-utils",
             "mtools",
+            "squashfs-tools",
             "systemd-ukify",
             "zstd",
             # Signing with a PKCS#11 token loads pkcs11-provider, which loads p11-kit's client module.
