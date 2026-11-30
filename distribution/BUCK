@@ -63,6 +63,31 @@ box.sh_test(
     ],
 )
 
+# distribution.packages() adds the list of the family's key and the list of the release's key to the common
+# packages. The arch family has no key, so arch.rolling gets the list of the `DEFAULT` key. The arguments
+# are the packages that distribution.packages() returns, `--`, and the expected packages from a plain
+# select().
+box.sh_test(
+    name = "packages-test",
+    box = "//tools:dev.box",
+    script = 'actual=(); while [[ "$1" != -- ]]; do actual+=("$1"); shift; done; shift; [[ "${actual[*]}" == "$*" ]]',
+    args = distribution.packages(
+        ["common"],
+        {
+            "DEFAULT": ["default"],
+            "debian": ["family"],
+            "fedora": ["family"],
+            "fedora.rawhide": ["release"],
+        },
+    )
+    + ["--"]
+    + select({
+        "catalog//:arch.rolling.distribution": ["common", "default"],
+        "catalog//:debian.testing.distribution": ["common", "family"],
+        "catalog//:fedora.rawhide.distribution": ["common", "family", "release"],
+    }),
+)
+
 # A box whose release is a select() on the distribution takes this as its incoming transition.
 distribution.box_host(name = "release.host")
 
