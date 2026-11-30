@@ -689,7 +689,9 @@ Required attributes:
 - `ops` (operation list): Build the root filesystem layer; passed on to `image.layer`.
 - `definitions` (list of `image.partition()` descriptors): Partition layout; `image.DEFAULT_ROOT_PARTITIONS`
   and `image.usr_verity_partitions(signed, esp)`, with or without a verity signature partition and an ESP,
-  are reusable conventional layouts. A bootable disk needs system partitions. A partition label can't
+  are reusable conventional layouts. `image.verity_partitions(data, signed)` returns the partition `data`
+  followed by its verity hash partition and, with `signed`, its verity signature partition. `data` needs
+  `verity = "data"` and its partition type as `verity_match_key`. A bootable disk needs system partitions. A partition label can't
   contain `%`, because repart would expand it as a specifier from the build box rather than from the image.
   `image.partition()` takes the algorithm in `compression` and its level in `compression_level`. A partition
   is only compressed when compression is on (see "Compression").

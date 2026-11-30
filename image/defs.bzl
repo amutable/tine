@@ -36,6 +36,7 @@ load(
     "RootHashInfo",
     "partition",
     "usr_verity_partitions",
+    "verity_partitions",
 )
 load(":extension.bzl", "ExtensionInfo")
 load(
@@ -95,6 +96,7 @@ image = struct(
     # Conventional partition layouts.
     DEFAULT_ROOT_PARTITIONS = DEFAULT_ROOT_PARTITIONS,
     usr_verity_partitions = usr_verity_partitions,
+    verity_partitions = verity_partitions,
     COMPRESSIONS = COMPRESSIONS,
     DISK_FORMATS = DISK_FORMATS,
     # Providers.
