@@ -58,9 +58,9 @@ image.archive(
 
 ## The build box
 
-`tine//cargo:build.box` contains the distribution's Rust toolchain, `gcc` and `pkgconf`. It installs them
-from the release of the distribution that the binaries are built for, so a binary links against the C
-library of the image that installs it. Like an image, `cargo.package()` builds once for each distribution
+`tine//cargo:build.box` contains the distribution's Rust toolchain, `gcc`, `pkgconf` and `git`. It installs
+them from the release of the distribution that the binaries are built for, so a binary links against the
+C library of the image that installs it. Like an image, `cargo.package()` builds once for each distribution
 of its package, and `:hello.fedora` names the build for Fedora. See
 [Choosing a distribution](images.md#choosing-a-distribution).
 
@@ -132,6 +132,10 @@ How the crates are pinned, fetched and vendored is described under "Rust source 
   dependencies are read-only too, so update or patch a dependency whose build script writes into its
   sources. A git dependency is checked out into a writable directory, so its build script can write
   beside its sources.
+- **A build script can ask git for the revision of the project**, for example to put it into `--version`.
+  For a project from `git.fetch()`, git answers from the fetched repository, which is a shallow clone of the
+  pinned commit. For a `tine mount`, git answers from the mounted checkout. A project committed to the
+  consuming repository has no repository of its own, and git fails there.
 - **A local `cargo build` inside the checkout needs `target/` in `.gitignore`**. `tine init` writes it when
   it creates the `.gitignore`. If your project already had a `.gitignore`, add `target/` yourself. Buck
   reads every file that Git does not ignore as a source. While Git does not ignore `target/`,

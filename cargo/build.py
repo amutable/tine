@@ -46,6 +46,8 @@ class Spec(TypedDict):
     root: str
     # The project's source tree.
     src: str
+    # The repository `src` was checked out of, or None for a checkout that contains its own.
+    src_git: str | None
     # Cargo's persistent incremental build directory for a project in dev mode
     target: str | None
     # cargo builds the binaries for this Rust target triple.
@@ -149,6 +151,15 @@ def build_cargo(spec: Spec) -> None:
             # flag is just belt-and-suspenders though: the action always runs in an unshared network
             # namespace, so cargo can never reach out to the actual internet.
             offline = [] if spec["git"] else ["--offline"]
+
+            # A fetched tree has no `.git`, so a build script that asks git for the revision would
+            # find no repository. The repository records the work tree that the fetch made, which is
+            # not where the sandbox mounts it. The path is absolute because cargo runs in the workspace.
+            repository = (
+                {"GIT_DIR": str(Path(spec["src_git"]).absolute()), "GIT_WORK_TREE": str(build)}
+                if spec["src_git"] is not None
+                else {}
+            )
             subprocess.run(
                 [
                     Path(spec["auditable"]).absolute(),
@@ -174,7 +185,8 @@ def build_cargo(spec: Spec) -> None:
                     # doesn't depend on rpm. In a box without rpm, every pkg-config lookup fails. The
                     # pkg-config crate runs PKG_CONFIG in place of pkg-config.
                     "PKG_CONFIG": "pkgconf",
-                },
+                }
+                | repository,
             )
 
         _take_binaries(target, spec["triple"], spec["binaries"], out)

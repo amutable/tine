@@ -22,6 +22,7 @@ def _cargo_build_impl(
     incremental: bool,
     lock: ArtifactValue,
     src: Artifact,
+    src_git: Artifact | None,
     target: OutputArtifact | None,
     triple: str,
     vendor: RunInfo,
@@ -76,6 +77,7 @@ git --git-dir="$git_dir" config --bool core.bare true""",
                     "git": repositories,
                     "root": workspace["root"],
                     "src": src,
+                    "src_git": src_git,
                     "target": target,
                     "triple": triple,
                     "vendor": assemble_vendor(actions, vendor, workspace["crates"], _PRIVATE),
@@ -99,6 +101,7 @@ _cargo_build = dynamic_actions(
         "incremental": dynattrs.value(bool),
         "lock": dynattrs.artifact_value(),
         "src": dynattrs.value(Artifact),
+        "src_git": dynattrs.option(dynattrs.value(Artifact)),
         "target": dynattrs.option(dynattrs.output()),
         "triple": dynattrs.value(str),
         "vendor": dynattrs.value(RunInfo),
@@ -143,6 +146,7 @@ def _cargo_package_impl(ctx: AnalysisContext) -> list[Provider]:
             incremental = ctx.attrs.incremental,
             lock = resolved,
             src = src,
+            src_git = ctx.attrs.src_git,
             target = target.as_output() if target != None else None,
             triple = architecture.spelling(ctx.attrs._arch, "rust"),
             vendor = ctx.attrs._vendor[RunInfo],
@@ -162,6 +166,7 @@ _cargo_package = rule(
         ),
         "incremental": attrs.bool(doc = "keep cargo's build directory across dev-mode rebuilds"),
         "src": attrs.source(allow_directory = True, doc = "the project's source directory, Cargo.lock included"),
+        "src_git": attrs.option(attrs.source(allow_directory = True), default = None, doc = "the repository a fetched `src` was checked out of"),
         # `_arch` is the architecture the binaries run on. On a cross build, it differs from the box's.
         "_arch": attrs.string(default = architecture.configured()),
         "_auditable": attrs.exec_dep(providers = [RunInfo], default = "tine//tools:cargo-auditable"),
@@ -207,10 +212,15 @@ def cargo_package(
                 checkout,
             ),
         )
+
+    # A git.fetch() hands out the work tree without its repository, which is the `.git` sub-target. A
+    # populated checkout contains its own.
+    fetched = project.is_label(directory) and directory.endswith(".git") and not project.populated(checkout)
     _cargo_package(
         name = name,
         binaries = binaries,
         incremental = project.is_dev(name, source = src, override = dev),
         src = directory,
+        src_git = directory + "[.git]" if fetched else None,
         **(distribution.distributed(name, distro, visibility, target_compatible_with) | kwargs),
     )

@@ -36,7 +36,13 @@ class TestBuildCargo(unittest.TestCase):
         self.runs = 0
 
     def _build(
-        self, run: Run, *, root: str = "nested", src: str = "checkout", target: str | None = "incremental"
+        self,
+        run: Run,
+        *,
+        root: str = "nested",
+        src: str = "checkout",
+        src_git: str | None = None,
+        target: str | None = "incremental",
     ) -> None:
         """Run the driver in the fresh scratch space `self.scratch` with `run` in place of cargo."""
         self.runs += 1
@@ -49,6 +55,7 @@ class TestBuildCargo(unittest.TestCase):
             git={},
             root=root,
             src=src,
+            src_git=src_git,
             target=target,
             triple="x86_64-unknown-linux-gnu",
             vendor="vendor",
@@ -131,6 +138,22 @@ class TestBuildCargo(unittest.TestCase):
             self._link(env, "built")
 
         self._build(run, root="", src="checkout/nested")
+
+    def test_git_reads_the_repository_of_a_fetched_source(self) -> None:
+        def run(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
+            self.assertEqual(Path(env["GIT_DIR"]), self.project / "fetched.git")
+            self.assertEqual(Path(env["GIT_WORK_TREE"]), self.scratch / "build")
+            self._link(env, "built")
+
+        self._build(run, src_git="fetched.git")
+
+    def test_git_finds_the_repository_of_a_checkout_itself(self) -> None:
+        def run(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
+            self.assertNotIn("GIT_DIR", env)
+            self.assertNotIn("GIT_WORK_TREE", env)
+            self._link(env, "built")
+
+        self._build(run)
 
     def test_builds_offline_without_git_sources(self) -> None:
         def run(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
