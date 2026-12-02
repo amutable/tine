@@ -31,6 +31,8 @@ patterns = [
     "evdev",
     "ext4",
     "firmware_attributes_class",
+    # GCE's gVNIC network adapter, for IMDS. The only NIC type on arm64 machines.
+    "gve",
     "hid-generic",
     "i2c-algo-bit",
     "i2c_hid_acpi",
