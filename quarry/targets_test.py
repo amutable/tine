@@ -129,11 +129,13 @@ class TestMarks(unittest.TestCase):
         self.assertTrue(targets.is_update(files[f"{EXT}.sysext.raw"], files))
 
     def test_custom_marks(self) -> None:
-        custom = targets.custom_marks(targets.published(FILES, EXCLUDE))
+        files = targets.published(FILES, EXCLUDE)
+        custom = targets.custom_marks(files, targets.file_versions(files))
         self.assertNotIn(f"{BASE}.raw", custom)
         self.assertEqual(
             custom[USR]["quarry"],
             {
+                "version": VERSION,
                 "update": True,
                 "supplemented-by": {
                     VERITY: {},
@@ -145,9 +147,8 @@ class TestMarks(unittest.TestCase):
                 "verity-root-hash": HASH,
             },
         )
-        self.assertNotIn(
-            f"{BASE}.spdx.json", custom, "a plain file needs no marks; the version is hardhat's"
-        )
+        # A plain file has only its version.
+        self.assertEqual(custom[f"{BASE}.spdx.json"], {"quarry": {"version": VERSION}})
         self.assertEqual(custom[f"{EXT}.sysext.raw"]["quarry"]["verity-root-hash"], "f" * 64)
 
 
@@ -171,22 +172,31 @@ class TestSelected(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_one_version(self) -> None:
-        self.assertEqual(targets.release_version(FILES), VERSION)
+        self.assertEqual(set(targets.file_versions(FILES).values()), {VERSION})
 
     def test_unversioned_files_follow_the_release(self) -> None:
         files: dict[str, targets.Entry] = FILES | {"foreign.txt": {"image": "foreign", "kind": "listing"}}
-        self.assertEqual(targets.release_version(files), VERSION)
+        self.assertEqual(targets.file_versions(files)["foreign.txt"], VERSION)
 
     def test_mixed_versions(self) -> None:
         files: dict[str, targets.Entry] = FILES | {
             "old.raw": {"image": "old", "kind": "portable", "version": "1"}
         }
-        with self.assertRaisesRegex(SystemExit, "exactly one version"):
-            targets.release_version(files)
+        versions = targets.file_versions(files)
+        self.assertEqual(versions["old.raw"], "1")
+        self.assertEqual(versions[USR], VERSION)
+
+    def test_unversioned_file_of_mixed_versions(self) -> None:
+        files: dict[str, targets.Entry] = FILES | {
+            "old.raw": {"image": "old", "kind": "portable", "version": "1"},
+            "foreign.txt": {"image": "foreign", "kind": "listing"},
+        }
+        with self.assertRaisesRegex(SystemExit, "have no version"):
+            targets.file_versions(files)
 
     def test_no_version(self) -> None:
-        with self.assertRaisesRegex(SystemExit, "exactly one version"):
-            targets.release_version({"foreign.txt": {"image": "foreign", "kind": "listing"}})
+        with self.assertRaisesRegex(SystemExit, "at least one file with a version"):
+            targets.file_versions({"foreign.txt": {"image": "foreign", "kind": "listing"}})
 
 
 class TestHardhatArgs(unittest.TestCase):
@@ -264,11 +274,14 @@ class TestCmdTargets(unittest.TestCase):
             self.assertIn("--unsigned", called["argv"])
             self.assertNotIn("--keystore", called["argv"])
             self.assertIn(f"sysupdate.d={transfers}", called["argv"])
-            self.assertEqual(called["argv"][called["argv"].index("--custom-version") + 1], VERSION)
+            # The versions are marks of their own, not hardhat's.
+            self.assertNotIn("--custom-version", called["argv"])
             # Every published file but the excluded one is read through the stage.
             expected = {n: n for n in FILES if n != f"{BASE}.raw"}
             self.assertEqual(called["named"], expected)
-            self.assertEqual(called["custom"], targets.custom_marks(targets.published(FILES, EXCLUDE)))
+            published = targets.published(FILES, EXCLUDE)
+            versions = targets.file_versions(published)
+            self.assertEqual(called["custom"], targets.custom_marks(published, versions))
 
 
 if __name__ == "__main__":
