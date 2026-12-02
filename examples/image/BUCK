@@ -678,7 +678,7 @@ box.sh_test(
     args = ["$(location :boot-demo.fedora[uki][modules])"]
     + [
         '"path": ".*/{}\\.ko'.format(module)
-        for module in ["erofs", "dm-verity", "ena", "loop", "overlay", "nvme", "vfat", "virtio_scsi", "virtio_net", "virtiofs"]
+        for module in ["erofs", "dm-verity", "ena", "gve", "loop", "overlay", "nvme", "vfat", "virtio_scsi", "virtio_net", "virtiofs"]
     ],
     distro = _FEDORA,
 )
