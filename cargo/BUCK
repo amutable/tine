@@ -9,18 +9,21 @@ load("//python:defs.bzl", "python")
 
 # The box that cargo.package() builds in unless a project names its own. A package that links against
 # a C library adds the library's development package with cargo.package(buildroot_packages = ...).
+# A build script can run git to read the revision of the project.
 box.new(
     name = "build.box",
     packages = distribution.select({
         # The rust package contains cargo.
         "arch": [
             "gcc",
+            "git",
             "pkgconf",
             "rust",
         ],
         "debian": [
             "cargo",
             "gcc",
+            "git",
             # gcc only recommends the C library headers, and the install skips recommended packages.
             "libc6-dev",
             "pkgconf",
@@ -29,6 +32,7 @@ box.new(
         "fedora": [
             "cargo",
             "gcc",
+            "git-core",
             "pkgconf",
             "rust",
         ],

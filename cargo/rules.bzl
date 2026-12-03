@@ -8,6 +8,7 @@ load("//box:defs.bzl", "box")
 load("//distribution:defs.bzl", "distribution")
 load("//platform:architecture.bzl", "architecture")
 load("//project:defs.bzl", "project")
+load("//project:source.bzl", "SourceTreeInfo")
 load(":vendor.bzl", "VENDOR_ATTRS", "assemble_vendor")
 
 _PRIVATE = "__tine"
@@ -21,6 +22,7 @@ def _cargo_build_impl(
     fetch: RunInfo,
     incremental: bool,
     lock: ArtifactValue,
+    repository: Artifact | None,
     src: Artifact,
     target: OutputArtifact | None,
     triple: str,
@@ -74,6 +76,7 @@ git --git-dir="$git_dir" config --bool core.bare true""",
                     "bin": bin,
                     "binaries": binaries,
                     "git": repositories,
+                    "repository": repository,
                     "root": workspace["root"],
                     "src": src,
                     "target": target,
@@ -98,6 +101,7 @@ _cargo_build = dynamic_actions(
         "fetch": dynattrs.value(RunInfo),
         "incremental": dynattrs.value(bool),
         "lock": dynattrs.artifact_value(),
+        "repository": dynattrs.option(dynattrs.value(Artifact)),
         "src": dynattrs.value(Artifact),
         "target": dynattrs.option(dynattrs.output()),
         "triple": dynattrs.value(str),
@@ -107,6 +111,13 @@ _cargo_build = dynamic_actions(
 
 def _cargo_package_impl(ctx: AnalysisContext) -> list[Provider]:
     src = ctx.attrs.src
+    repository = None
+    if isinstance(src, Dependency):
+        if ctx.attrs.git_repository and SourceTreeInfo in src:
+            repository = src[SourceTreeInfo].repository
+        if len(src[DefaultInfo].default_outputs) != 1:
+            fail("cargo_package {}: src {} must have exactly one output".format(ctx.label.name, src.label))
+        src = src[DefaultInfo].default_outputs[0]
     bin, outputs = project.binaries_dir(ctx.actions, _PRIVATE + "/bin", ctx.attrs.binaries, "cargo_package {}: binaries".format(ctx.label.name))
 
     # Cargo's own build directory. An action's outputs are the only place it may leave state behind,
@@ -142,6 +153,7 @@ def _cargo_package_impl(ctx: AnalysisContext) -> list[Provider]:
             fetch = ctx.attrs._fetch[RunInfo],
             incremental = ctx.attrs.incremental,
             lock = resolved,
+            repository = repository,
             src = src,
             target = target.as_output() if target != None else None,
             triple = architecture.spelling(ctx.attrs._arch, "rust"),
@@ -160,8 +172,16 @@ _cargo_package = rule(
         "buildroot_packages": attrs.list(
             attrs.string(), default = [], doc = "packages to install on top of `box`, such as the development packages the project links against"
         ),
+        "git_repository": attrs.bool(
+            default = False,
+            doc = "whether `src` from a git.fetch() contains a `.git` that reads the fetched repository",
+        ),
         "incremental": attrs.bool(doc = "keep cargo's build directory across dev-mode rebuilds"),
-        "src": attrs.source(allow_directory = True, doc = "the project's source directory, Cargo.lock included"),
+        "src": attrs.one_of(
+            attrs.dep(),
+            attrs.source(allow_directory = True),
+            doc = "the project's source directory, Cargo.lock included",
+        ),
         # `_arch` is the architecture the binaries run on. On a cross build, it differs from the box's.
         "_arch": attrs.string(default = architecture.configured()),
         "_auditable": attrs.exec_dep(providers = [RunInfo], default = "tine//tools:cargo-auditable"),

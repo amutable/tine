@@ -16,6 +16,7 @@ SBOM learns what went into it.
 import os
 import subprocess
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 from typing import TypedDict
 
@@ -42,6 +43,8 @@ class Spec(TypedDict):
     binaries: list[str]
     # Locked commit -> the git source to replace with its fetched repository.
     git: dict[str, GitSource]
+    # The repository that an unmounted git.fetch() checked `src` out of, or None for any other `src`.
+    repository: str | None
     # Where the workspace sits inside `src`, empty when the project is its own root.
     root: str
     # The project's source tree.
@@ -93,6 +96,21 @@ def _cargo_config(vendor: Path, git: dict[str, GitSource]) -> str:
     return "\n".join(sections)
 
 
+def _mount_sources(stack: ExitStack, src: Path, repository: Path | None, build: Path) -> None:
+    """Mount `src` read-only at `build`, with a `.git` that reads `repository`, if any."""
+    if repository is None:
+        # The bind is read-only, because it is a bind of a directory in the read-only project.
+        stack.enter_context(Bind(src, build)).mount()
+        return
+
+    # A build script finds the repository of its sources through `.git`. Setting GIT_DIR instead would
+    # also point the build scripts of the dependencies at this repository.
+    stack.enter_context(rootfs.source_overlay(src, build, repository))
+    # A build script must not write into its sources. The overlay is writable, so a read-only bind
+    # covers it.
+    stack.enter_context(Bind(build, build, readonly=True)).mount()
+
+
 def _take_binaries(target: Path, triple: str, names: list[str], into: Path) -> None:
     """Copy each declared binary out of cargo's `target/<triple>/release` into the output directory."""
     built = target / triple / "release"
@@ -137,11 +155,11 @@ def build_cargo(spec: Spec) -> None:
 
         # Cargo reads `.cargo/config.toml` and a `Cargo.toml` with a `[workspace]` table in every parent
         # directory of the workspace. Inside the project, those parents belong to the consuming
-        # repository, and their files would change the build. The parents of the bind mount are
-        # directories of the sandbox. The bind is read-only, because it is a bind of a directory in the
-        # read-only project.
-        with Bind(Path(spec["src"]), build) as bind:
-            bind.mount()
+        # repository, and their files would change the build. The parents of the mount are directories of
+        # the sandbox.
+        with ExitStack() as stack:
+            repository = Path(spec["repository"]) if spec["repository"] is not None else None
+            _mount_sources(stack, Path(spec["src"]), repository, build)
             workspace = build / spec["root"]
             _reject_local_config(build, workspace)
 
@@ -174,6 +192,10 @@ def build_cargo(spec: Spec) -> None:
                     # doesn't depend on rpm. In a box without rpm, every pkg-config lookup fails. The
                     # pkg-config crate runs PKG_CONFIG in place of pkg-config.
                     "PKG_CONFIG": "pkgconf",
+                    # The vendored crates are in the project, and the project can contain the `.git` of the
+                    # consuming repository. A build script of a vendored crate that runs git would read
+                    # the revision of the consuming repository, which is not an input of the build.
+                    "GIT_CEILING_DIRECTORIES": str(Path.cwd()),
                 },
             )
 

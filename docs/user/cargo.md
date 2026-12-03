@@ -58,9 +58,9 @@ image.archive(
 
 ## The build box
 
-`tine//cargo:build.box` contains the distribution's Rust toolchain, `gcc` and `pkgconf`. It installs them
-from the release of the distribution that the binaries are built for, so a binary links against the C
-library of the image that installs it. Like an image, `cargo.package()` builds once for each distribution
+`tine//cargo:build.box` contains the distribution's Rust toolchain, `gcc`, `pkgconf` and `git`. It installs
+them from the release of the distribution that the binaries are built for, so a binary links against the
+C library of the image that installs it. Like an image, `cargo.package()` builds once for each distribution
 of its package, and `:hello.fedora` names the build for Fedora. See
 [Choosing a distribution](images.md#choosing-a-distribution).
 
@@ -89,7 +89,8 @@ installed.
 
 To build in a box of your own, pass it as `box`. Its packages need the toolchain, a linker and `python3`,
 which runs tine's driver inside the box. A crate that looks a library up with `pkg-config` also needs
-`pkgconf`, because the build runs `pkgconf` in place of `pkg-config`.
+`pkgconf`, because the build runs `pkgconf` in place of `pkg-config`. A build script that runs git needs
+`git`.
 
 ## Git dependencies
 
@@ -132,6 +133,19 @@ How the crates are pinned, fetched and vendored is described under "Rust source 
   dependencies are read-only too, so update or patch a dependency whose build script writes into its
   sources. A git dependency is checked out into a writable directory, so its build script can write
   beside its sources.
+- **A build script can run git in the project's sources**, for example to put the revision into `--version`.
+  For a `git.fetch()`, pass `git_repository = True`, and git reads the fetched repository. The fetched
+  repository is a shallow clone of the pinned commit, so `git describe` finds no tags. With
+  `update_submodules = True` on the fetch, `git status` and `git describe --dirty` fail anywhere in the tree,
+  because the build can't resolve the paths in the `.git` files of the submodules. Buck hashes the fetched
+  repository as an input of the build. A fetch that runs again on another machine writes a repository with
+  other contents, and the build then misses the cache. For a `tine mount`, git reads the `.git` directory of
+  the mounted checkout. Buck does not hash `.git`, so a new commit that changes no file does not rebuild the
+  project, and the binaries keep the old revision. git fails for a mounted git worktree, whose `.git` file
+  contains a path outside the project, and for a mounted submodule, whose `.git` file contains a path
+  relative to the original location of the checkout. git also fails for a sub-target of a fetch and for a
+  checkout committed to the consuming repository, which have no `.git`. A crates.io dependency's build script
+  finds no repository.
 - **A local `cargo build` inside the checkout needs `target/` in `.gitignore`**. `tine init` writes it when
   it creates the `.gitignore`. If your project already had a `.gitignore`, add `target/` yourself. Buck
   reads every file that Git does not ignore as a source. While Git does not ignore `target/`,
