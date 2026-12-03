@@ -23,18 +23,28 @@ load(
 
 _SECTION = "tine"
 
+# bin/tine writes the components of the tags of these prefixes, see `version_tag_prefixes` there.
+_TAG_PREFIXES = "version-tag-prefixes"
+_TAG_PREFIX_PATTERN = "^[a-zA-Z0-9_-]+$"
+
 # What an uncommitted tree adds to the version it is built on. Written after the hash so that it
 # sorts above the commit it carries, and kept to two characters because they come out of the same
 # 36-character label budget the hash shrinks against.
 _DIRTY = "-d"
 
-def _components(declared: str | None) -> struct | None:
-    base = read_root_config(_SECTION, "version-base")
-    commit = read_root_config(_SECTION, "version-commit")
-
+def _components(declared: str | None, tag_prefix: str | None) -> struct | None:
     # A declared base counts in the height and a derived one in the distance from its tag, so only
-    # the one about to be read has to be there.
-    count = read_root_config(_SECTION, "version-height" if declared != None else "version-count")
+    # the one about to be read has to be there. The tag of a prefix has its own version and distance.
+    if declared != None:
+        base = declared
+        count = read_root_config(_SECTION, "version-height")
+    elif tag_prefix != None:
+        base = read_root_config(_SECTION, "version-tag-" + tag_prefix)
+        count = read_root_config(_SECTION, "version-count-" + tag_prefix)
+    else:
+        base = read_root_config(_SECTION, "version-base")
+        count = read_root_config(_SECTION, "version-count")
+    commit = read_root_config(_SECTION, "version-commit")
     if base == None or commit == None or count == None:
         return None
 
@@ -64,7 +74,7 @@ def _room(labels: list[str], image_id: str) -> struct:
     return room
 
 def _render(what: str, components: struct, declared: str | None, image_id: str, room: struct) -> str:
-    base = declared if declared != None else components.base
+    base = components.base
     count = components.count
     dirty = _DIRTY if components.dirty else ""
 
@@ -100,24 +110,56 @@ def _render(what: str, components: struct, declared: str | None, image_id: str, 
         )
     return version
 
-def resolve_version(what: str, version: str | Select | None, *, labels: list[str] = [], image_id: str = "") -> str | Select | None:
+def _tagged(what: str, tag_prefix: str, declared: str) -> bool:
+    """Whether the latest tag of `tag_prefix` names a version of the declared base."""
+    check_name(what + " tag_prefix", tag_prefix, _TAG_PREFIX_PATTERN)
+    prefixes = [prefix.strip() for prefix in read_root_config(_SECTION, _TAG_PREFIXES, "").split(",")]
+    if tag_prefix not in prefixes:
+        fail(
+            "{}: tag_prefix {!r} is missing from [{}] {}, so bin/tine does not look for its tags".format(
+                what,
+                tag_prefix,
+                _SECTION,
+                _TAG_PREFIXES,
+            )
+        )
+    tagged = read_root_config(_SECTION, "version-tag-" + tag_prefix)
+    return tagged != None and (tagged == declared or tagged.endswith("-" + declared))
+
+def resolve_version(
+    what: str,
+    version: str | Select | None,
+    *,
+    labels: list[str] = [],
+    image_id: str = "",
+    tag_prefix: str | None = None,
+) -> str | Select | None:
     """Resolve `"auto"` and `"auto:<base>"` against configuration, leaving every other version alone.
 
     `"auto"` takes its base from the latest tag as well; `"auto:1.4.2"` declares the base and takes
     only what orders one build of it against the next. `labels` are the partition label patterns the
     image carries, of which the longest decides how much of the commit hash survives; an image whose
     version reaches no label passes none.
+
+    With a `tag_prefix`, `"auto:<base>"` takes the version of the latest `<tag_prefix>-v*` tag if
+    it is the base or ends with `-<base>`, such as `k8s-v1.36.0` or `k8s-v26.12.24-0030-1.36.0` for
+    the base 1.36.0. The project lists the prefix in `[tine] version-tag-prefixes`. With another
+    tag or none, the base stays as declared.
     """
+    if tag_prefix != None and (type(version) != type(AUTO) or not version.startswith(AUTO_PREFIX)):
+        fail('{}: a tag_prefix needs the version "auto:<base>", not {!r}'.format(what, version))
     if type(version) != type(AUTO):
         return version
     if version == AUTO:
         declared = None
     elif version.startswith(AUTO_PREFIX):
         declared = check_name(what + " version", version[len(AUTO_PREFIX) :], FILENAME_PATTERN)
+        if tag_prefix != None and _tagged(what, tag_prefix, declared):
+            declared = None
     else:
         return version
 
-    components = _components(declared)
+    components = _components(declared, tag_prefix)
     if components == None:
         fail(
             "{}: version {!r} needs the version components `bin/tine` writes to ".format(what, version)
