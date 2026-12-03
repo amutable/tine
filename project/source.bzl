@@ -75,6 +75,9 @@ SourceTreeInfo = provider(
         # `path` is the directory of a checkout, or the project path of a package directory with its listed files
         # as hidden inputs.
         "path": provider_field(Artifact | cmd_args),
+        # `repository` is the repository that a git.fetch() checked the tree out of, or None for a tree that
+        # contains its own `.git` or has none.
+        "repository": provider_field(Artifact | None, default = None),
         # `sources` maps the path of each listed file in the tree to the file, or is None for a checkout.
         "sources": provider_field(dict[str, Artifact] | None),
     },

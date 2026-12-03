@@ -6,6 +6,7 @@
 import errno
 import os
 import stat
+import subprocess
 import tempfile
 import unittest
 from contextlib import ExitStack, chdir, nullcontext
@@ -150,6 +151,68 @@ class TestSourceOverlay(unittest.TestCase):
             self.assertEqual(caught.exception.errno, errno.EXDEV)
             # overlayfs copies a file or a symlink up, so rename(2) of a symlink works.
             (tree / "file-link").rename(tree / "moved-link")
+
+    def test_a_fetched_source_is_a_linked_worktree_of_its_repository(self) -> None:
+        # git_fetch() checks a commit out into a work tree beside its repository, and the repository
+        # records the absolute path of that work tree. For each object format, and with a split index,
+        # fetch a shallow commit the same way, move the work tree so the recorded path doesn't exist, and
+        # overlay the moved tree with its repository. git in the overlay must report the overlay as the
+        # work tree, the fetched commit, its history and no changes. The files in `.git` must have the
+        # time of the fetch, and the source and the repository must stay unchanged.
+        identity = ["-c", "user.name=tine", "-c", "user.email=tine@example.com"]
+        for object_format, split_index in (("sha1", False), ("sha256", False), ("sha1", True)):
+            with self.subTest(object_format=object_format, split_index=split_index):
+                root = self.scratch / f"{object_format}-{split_index}"
+                origin = root / "origin"
+                subprocess.run(
+                    ["git", "init", "--quiet", f"--object-format={object_format}", origin], check=True
+                )
+                for content in ("first", "second"):
+                    (origin / "file").write_text(content, encoding="utf-8")
+                    subprocess.run(["git", "-C", origin, "add", "file"], check=True)
+                    subprocess.run(
+                        ["git", "-C", origin, *identity, "commit", "--quiet", "-m", content], check=True
+                    )
+                commit = subprocess.run(
+                    ["git", "-C", origin, "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+                ).stdout.strip()
+                repository, fetched = root / "fetch.git", root / "fetched"
+                git = ["git", f"--git-dir={repository}", f"--work-tree={fetched}"]
+                fetched.mkdir()
+                subprocess.run([*git, "init", "--quiet", f"--object-format={object_format}"], check=True)
+                if split_index:
+                    subprocess.run([*git, "config", "core.splitIndex", "true"], check=True)
+                subprocess.run(
+                    [*git, "fetch", "--quiet", "--depth=1", f"file://{origin}", commit], check=True
+                )
+                subprocess.run([*git, "checkout", "--quiet", "FETCH_HEAD"], check=True)
+                source = fetched.rename(root / "moved")
+                before = source.stat()
+                index = (repository / "index").read_bytes()
+
+                with rootfs.source_overlay(source, root / "target", repository) as tree:
+
+                    def run(*arguments: str, tree: Path = tree) -> str:
+                        return subprocess.run(
+                            ["git", "-C", tree, *arguments], check=True, capture_output=True, text=True
+                        ).stdout.strip()
+
+                    # git status writes a refreshed index into the overlay and changes the times in `.git`.
+                    self.assertEqual(tree.stat().st_mtime_ns, before.st_mtime_ns)
+                    for path, fetch in (
+                        (".git", "HEAD"),
+                        (".git/commondir", "HEAD"),
+                        (".git/index", "index"),
+                    ):
+                        self.assertEqual(
+                            (tree / path).stat().st_mtime_ns, (repository / fetch).stat().st_mtime_ns, path
+                        )
+                    self.assertEqual(Path(run("rev-parse", "--show-toplevel")), tree)
+                    self.assertEqual(run("rev-parse", "HEAD"), commit)
+                    self.assertEqual(run("log", "--format=%s"), "second")
+                    self.assertEqual(run("status", "--porcelain"), "")
+                self.assertFalse((source / ".git").exists())
+                self.assertEqual((repository / "index").read_bytes(), index)
 
     def test_writes_are_discarded_after_success_and_failure(self) -> None:
         # A write or a chmod() through a symlink of the source must change a copy in the upper
