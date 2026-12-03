@@ -245,6 +245,25 @@ class TestVersionComponents(RepositoryTestCase):
         assert isinstance(before, dict) and isinstance(after, dict)
         self.assertEqual((after["height"], after["count"]), (before["height"], 0))
 
+    def test_tag_prefix_has_its_own_tag_and_count(self) -> None:
+        # The cilium prefix has no tag, so there are no tag-cilium and count-cilium keys. The k8s-v*
+        # tag doesn't move the base of the v* tags, and k8s-cp-v2.0.0 is not a tag of the k8s prefix.
+        self.commit()
+        git("tag", "k8s-v1.36.0", cwd=self.repo)
+        commit = self.commit("second")
+        git("tag", "k8s-cp-v2.0.0", cwd=self.repo)
+        self.assertEqual(
+            tine.version_components(self.repo, ["k8s", "cilium"]),
+            {
+                "base": "0.0.0",
+                "count": 2,
+                "height": 2,
+                "commit": commit,
+                "tag-k8s": "1.36.0",
+                "count-k8s": 1,
+            },
+        )
+
     def test_ignores_the_repository_git_was_pointed_at(self) -> None:
         # `git -C` would leave GIT_DIR alone, so a run from a hook would describe the hook's repo.
         other = scratch(self, "tine-test-other.")
@@ -280,6 +299,14 @@ class TestNoVersionComponents(RepositoryTestCase):
         git("tag", "v1.2.3+dirty", cwd=self.repo)
         self.assertEqual(tine.version_components(self.repo), "tag 'v1.2.3+dirty' is not a valid version")
 
+    def test_prefixed_tag_that_is_not_a_version(self) -> None:
+        self.commit()
+        git("tag", "cilium-v1.2.3+dirty", cwd=self.repo)
+        self.assertEqual(
+            tine.version_components(self.repo, ["cilium"]),
+            "tag 'cilium-v1.2.3+dirty' is not a valid version",
+        )
+
     def test_reason_is_recorded_in_the_generated_config(self) -> None:
         self.assertIn(
             "# no version components: not a git checkout", tine.render_local_config_block(scratch(self), [])
@@ -304,6 +331,20 @@ class TestRenderLocalConfigBlock(RepositoryTestCase):
                 tine.BLOCK_END,
             ],
         )
+
+    def test_writes_the_components_of_tag_prefixes(self) -> None:
+        self.commit()
+        git("tag", "cilium-v1.21.0", cwd=self.repo)
+        lines = tine.render_local_config_block(self.repo, [], prefixes=["cilium"])
+        self.assertIn("version-tag-cilium = 1.21.0", lines)
+        self.assertIn("version-count-cilium = 0", lines)
+
+    def test_reads_the_tag_prefixes_of_the_project(self) -> None:
+        config = {"tine": {"version-tag-prefixes": "k8s, cilium,k8s"}}
+        self.assertEqual(tine.version_tag_prefixes(config), ["k8s", "cilium"])
+        self.assertEqual(tine.version_tag_prefixes({}), [])
+        with self.assertRaisesRegex(SystemExit, "invalid tag prefix 'a/b'"):
+            tine.version_tag_prefixes({"tine": {"version-tag-prefixes": "a/b"}})
 
     def test_the_dirty_bit_appears_only_for_an_uncommitted_tree(self) -> None:
         self.commit()
@@ -2324,7 +2365,7 @@ class TestBuckCommand(unittest.TestCase):
                     unittest.mock.patch.object(tine, "refresh_local_buckconfig") as refresh,
                 ):
                     tine.buck_command(["build", "tine//..."])
-                refresh.assert_called_once_with(self.root, list(tine.VCS_IGNORES), None, [])
+                refresh.assert_called_once_with(self.root, list(tine.VCS_IGNORES), None, [], [])
 
     def test_a_run_without_a_home_gets_one(self) -> None:
         environment = dict(os.environ)

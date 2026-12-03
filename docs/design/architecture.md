@@ -237,8 +237,9 @@ is rejected. The block comes first in that file, and a later entry would replace
 that runs Buck directly under a build reads the same file and sees the same dev targets. A `-c` flag on the
 outer command would not reach such a tool.
 The version components live under `[tine]` as `version-base`, `version-count`, `version-height`,
-`version-commit`, and, for uncommitted work, `version-dirty`. Each image renders those components against
-its own label budget; see "Image versioning" in [images.md](../user/images.md).
+`version-commit`, and, for uncommitted work, `version-dirty`. Each prefix in `[tine] version-tag-prefixes`
+adds `version-tag-<prefix>` and `version-count-<prefix>` once it has a tag. Each image renders those
+components against its own label budget; see "Image versioning" in [images.md](../user/images.md).
 
 Generated settings go into a file rather than command-line flags because Buck reads project ignores
 from configuration files at startup, without command-line overrides. A file also

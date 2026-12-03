@@ -63,6 +63,9 @@ MOUNT_LOCK = f"{HOME}/tine-mount.lock"
 PROJECT_IGNORE = "ignore"
 # `project.is_dev()` reads this list of project paths.
 DEV = "dev"
+# The prefixes of tags that versions of their own come from, such as k8s for k8s-v1.36.0.
+TAG_PREFIXES = "version-tag-prefixes"
+TAG_PREFIX_PATTERN = re.compile(r"[a-zA-Z0-9_-]+")
 VCS_IGNORES = ("**/.git", "**/.jj", "**/.hg", "**/.svn")
 
 PINS = "tine.lock.json"
@@ -566,12 +569,24 @@ def git_ignored_paths(
     )
 
 
-def version_components(root: Path) -> dict[str, object] | str:
+def version_tag_prefixes(config: dict[str, dict[str, str]]) -> list[str]:
+    """Return the project's `[tine] version-tag-prefixes`."""
+    prefixes = [entry.strip() for entry in config.get(SECTION, {}).get(TAG_PREFIXES, "").split(",")]
+    for prefix in prefixes:
+        if prefix and not TAG_PREFIX_PATTERN.fullmatch(prefix):
+            fail(f"[{SECTION}] {TAG_PREFIXES}: invalid tag prefix {prefix!r}")
+    return list(dict.fromkeys(prefix for prefix in prefixes if prefix))
+
+
+def version_components(root: Path, prefixes: list[str] | None = None) -> dict[str, object] | str:
     """What a version is derived from, keyed as the configuration spells it, or why there is none.
 
     `height` is what a version no tag named a base for counts its distance in, a new tag resetting
     `count` and ordering that build below the one before it. The reason is recorded, not raised: a
     checkout git cannot answer for still has to run every command that needs no version.
+
+    Each of `prefixes` adds `tag-<prefix>` and `count-<prefix>` from the latest `<prefix>-v*` tag,
+    and nothing if there is no such tag. The renderer checks whether its version applies.
     """
     if not (root / ".git").exists():
         return "not a git checkout"
@@ -597,12 +612,26 @@ def version_components(root: Path) -> dict[str, object] | str:
         if not is_version(base):
             return f"tag {described!r} is not a valid version"
 
+        prefixed: dict[str, object] = {}
+        for prefix in prefixes or []:
+            match = f"{prefix}-v[0-9]*"
+            tag = _git("describe", "--tags", "--match", match, "--abbrev=0", "--always", directory=root)
+            if not tag.startswith(f"{prefix}-v"):
+                continue
+            tagged = tag.removeprefix(f"{prefix}-v")
+            if not is_version(tagged):
+                return f"tag {tag!r} is not a valid version"
+            prefixed[f"tag-{prefix}"] = tagged
+            prefixed[f"count-{prefix}"] = int(
+                _git("rev-list", "--count", f"refs/tags/{tag}..HEAD", directory=root)
+            )
+
         # -unormal, or `status.showUntrackedFiles=no` in the caller's configuration would present a
         # tree carrying uncommitted work as a clean checkout.
         dirty = bool(_git("status", "--porcelain", "-unormal", directory=root))
     except SystemExit as error:
         return str(error).removeprefix("tine: ")
-    derived: dict[str, object] = {"base": base, "count": count, "height": height, "commit": head}
+    derived: dict[str, object] = {"base": base, "count": count, "height": height, "commit": head} | prefixed
     if dirty:
         derived["dirty"] = 1
     return derived
@@ -637,10 +666,11 @@ def render_local_config_block(
     ignores: list[str],
     cache: cache_shim.CacheSettings | None = None,
     dev: list[str] | None = None,
+    prefixes: list[str] | None = None,
 ) -> list[str]:
     lines = [BLOCK_BEGIN, BLOCK_NOTE]
     own: dict[str, object] = {}
-    derived = version_components(root)
+    derived = version_components(root, prefixes)
     if isinstance(derived, str):
         lines.append(f"# no version components: {derived}")
     else:
@@ -676,11 +706,13 @@ def refresh_local_buckconfig(
     ignores: list[str],
     cache: cache_shim.CacheSettings | None = None,
     dev: list[str] | None = None,
+    prefixes: list[str] | None = None,
 ) -> None:
     """Refresh the version data, dev targets, mount ignores and cache address in `.buckconfig.local`."""
     local = root / LOCAL
     write_if_changed(
-        local, merge_generated_config_block(local, render_local_config_block(root, ignores, cache, dev))
+        local,
+        merge_generated_config_block(local, render_local_config_block(root, ignores, cache, dev, prefixes)),
     )
 
 
@@ -1882,7 +1914,9 @@ def before_shim(root: Path, settings: dict[str, dict[str, object]], isolation: s
     # HACK: `--no-remote-cache` does not keep `download_file` from probing the CAS, and Buck retries a
     # cache that is not serving yet for 45s before it gives up on the probe. Temporarily disable the
     # cache setting to work around. Fix in https://github.com/facebook/buck2/pull/1579
-    refresh_local_buckconfig(root, collect_project_ignores(root, config, [], {}), None)
+    refresh_local_buckconfig(
+        root, collect_project_ignores(root, config, [], {}), None, prefixes=version_tag_prefixes(config)
+    )
     return buck2_argv(*([FLAG_ISOLATION, isolation] if isolation else []))
 
 
@@ -1979,6 +2013,7 @@ def buck_command(argv: list[str]) -> None:
             collect_project_ignores(root, config, mounts, gitdirs),
             cache,
             dev_targets(root, config, mounts),
+            version_tag_prefixes(config),
         )
         if (cell := cells_of(config).get(CELL)) is not None and (checkout := root / cell) != root:
             # Buck resolves ignores within each cell, including in the daemon's file watcher. The
