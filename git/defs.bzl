@@ -37,7 +37,10 @@ _checkout = rule(
 
 def _fetched_impl(ctx: AnalysisContext) -> list[Provider]:
     info = ctx.attrs.fetch[DefaultInfo]
-    return [info, SourceTreeInfo(dev = False, path = info.default_outputs[0], sources = None)]
+
+    # git_fetch() returns the work tree as its default output and the repository as its `.git` sub-target.
+    repository = info.sub_targets[".git"][DefaultInfo].default_outputs[0]
+    return [info, SourceTreeInfo(dev = False, path = info.default_outputs[0], repository = repository, sources = None)]
 
 # The prelude's git_fetch() provides only DefaultInfo. rpm.package() takes a source tree only from a target
 # that provides SourceTreeInfo, like a checkout does.

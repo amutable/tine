@@ -11,6 +11,7 @@ tool that writes into its sources, such as rpmbuild, a view of them that discard
 
 import errno
 import os
+import shutil
 import stat
 import tempfile
 from collections.abc import Generator, Mapping, Sequence
@@ -100,9 +101,33 @@ def capture_on_exit(tree: str | Path) -> Generator[Path]:
 # Root setup.
 
 
+def _link_repository(repository: Path, git: Path) -> None:
+    """Make `git` the `.git` of a linked worktree of `repository`."""
+    # git reads the objects, the refs, the list of shallow commits and the config of a linked worktree from
+    # the directory that `commondir` names. git_fetch() sets core.worktree to the absolute path of the work
+    # tree that the fetch made. git applies core.worktree to the main worktree only. The work tree of the
+    # linked worktree is the parent of `git`.
+    git.mkdir()
+    # `repository` is relative to the project, and git resolves a relative path in `commondir` against `git`.
+    (git / "commondir").write_text(f"{repository.absolute()}\n", encoding="utf-8")
+    # Without the index of the fetch, `git status` reports every file as changed. With core.splitIndex, the
+    # index refers to a `sharedindex.<hash>` file beside it.
+    for path in (repository / "HEAD", repository / "index", *repository.glob("sharedindex.*")):
+        shutil.copy2(path, git / path.name)
+    # Cargo reruns a build script that watches `.git` when a file below `.git` gets a newer time. The files
+    # written here get the time of the fetch, so their times don't change between incremental builds.
+    fetched = (repository / "HEAD").stat()
+    for path in (git / "commondir", git):
+        os.utime(path, ns=(fetched.st_atime_ns, fetched.st_mtime_ns))
+
+
 @contextmanager
-def source_overlay(source: Path, target: Path) -> Generator[Path]:
-    """Mount `source` at `target` as an overlay, and discard every write when the context exits."""
+def source_overlay(source: Path, target: Path, repository: Path | None = None) -> Generator[Path]:
+    """Mount `source` at `target` as an overlay, and discard every write when the context exits.
+
+    `repository` is the repository that a git.fetch() checked `source` out of. With `repository`, `target`
+    also contains a `.git` that makes `target` a linked worktree of `repository`.
+    """
     # An overlay shows the directory that a mount in its lower directory covers, not the mounted tree.
     # A `tine mount` covers a directory of the project, so directory submounts need overlays of their own.
     # statmount() returns mount points with their symlinks resolved, so `source` needs them resolved too.
@@ -129,6 +154,8 @@ def source_overlay(source: Path, target: Path) -> Generator[Path]:
             upper, work = scratch / str(index) / "upper", scratch / str(index) / "work"
             upper.mkdir(parents=True)
             work.mkdir()
+            if index == 0 and repository is not None:
+                _link_repository(repository, upper / ".git")
             # Make sure the root directory has the mode and times of the lower directory rather than
             # the tmpdir mode and times.
             attributes = lower.stat()
