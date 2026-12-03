@@ -1131,6 +1131,14 @@ its vendored crates.io dependencies are read-only. Cargo checks a git dependency
 in the scratch space, which is writable. The declared output directories are mounted writable in the scratch
 space.
 
+The work tree of an unmounted `git.fetch()` has no `.git`, so a build script that runs git in it finds no
+repository. With `git_repository`, the driver mounts such a tree with an overlay instead. The upper directory
+of the overlay contains a `.git` that makes the tree a linked worktree of the fetched repository. A read-only
+bind of the overlay over itself keeps the sources read-only. The vendored crates.io dependencies are in the
+project, and the project can contain the `.git` of the consuming repository. `GIT_CEILING_DIRECTORIES` stops
+the search for a repository at the project. The build script of a vendored crate therefore doesn't read the
+revision of the consuming repository, which is not an input of the build.
+
 Fetched or committed sources declare no build directory, and cargo keeps its build directory in scratch
 space: there is no edit cycle to speed up, and the large intermediate build artifacts are not uploaded to a
 shared cache.

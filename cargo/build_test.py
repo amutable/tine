@@ -5,6 +5,7 @@
 
 import errno
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -17,6 +18,9 @@ from unittest.mock import patch
 import build
 
 type Run = Callable[[list[str | Path], Path, dict[str, str]], None]
+
+# `_build` patches subprocess.run(). A test that runs git takes the original.
+_run = subprocess.run
 
 
 class TestBuildCargo(unittest.TestCase):
@@ -36,7 +40,13 @@ class TestBuildCargo(unittest.TestCase):
         self.runs = 0
 
     def _build(
-        self, run: Run, *, root: str = "nested", src: str = "checkout", target: str | None = "incremental"
+        self,
+        run: Run,
+        *,
+        repository: str | None = None,
+        root: str = "nested",
+        src: str = "checkout",
+        target: str | None = "incremental",
     ) -> None:
         """Run the driver in the fresh scratch space `self.scratch` with `run` in place of cargo."""
         self.runs += 1
@@ -47,6 +57,7 @@ class TestBuildCargo(unittest.TestCase):
             bin="bin",
             binaries=["example"],
             git={},
+            repository=repository,
             root=root,
             src=src,
             target=target,
@@ -131,6 +142,61 @@ class TestBuildCargo(unittest.TestCase):
             self._link(env, "built")
 
         self._build(run, root="", src="checkout/nested")
+
+    def test_git_reads_the_repository_of_a_fetched_source(self) -> None:
+        # A build script must be able to run git in a source from git.fetch(), whose work tree has no
+        # `.git`. Fetch the checkout like git_fetch() does, with the repository beside the work tree.
+        # Check that git in the sources sees the fetched commit without GIT_DIR in the environment of
+        # cargo, and that the sources stay read-only.
+        origin = self.root / "origin"
+        identity = ["-c", "user.name=tine", "-c", "user.email=tine@example.com"]
+        _run(["git", "init", "--quiet", origin], check=True)
+        (origin / "nested").mkdir()
+        (origin / "nested/source.rs").write_text("original", encoding="utf-8")
+        _run(["git", "-C", origin, "add", "."], check=True)
+        _run(["git", "-C", origin, *identity, "commit", "--quiet", "-m", "original"], check=True)
+        commit = _run(["git", "-C", origin, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
+        shutil.rmtree(self.project / "checkout")
+        (self.project / "checkout").mkdir()
+        fetched = [
+            "git",
+            f"--git-dir={self.project / 'fetched.git'}",
+            f"--work-tree={self.project / 'checkout'}",
+        ]
+        _run([*fetched, "init", "--quiet"], check=True)
+        _run(
+            [*fetched, "fetch", "--quiet", "--depth=1", f"file://{origin}", commit.stdout.strip()],
+            check=True,
+        )
+        _run([*fetched, "checkout", "--quiet", "FETCH_HEAD"], check=True)
+
+        def run(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
+            self.assertNotIn("GIT_DIR", env)
+            head = _run(["git", "-C", cwd, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
+            self.assertEqual(head.stdout, commit.stdout)
+            with self.assertRaises(OSError) as caught:
+                (cwd / "generated").write_text("changed", encoding="utf-8")
+            self.assertEqual(caught.exception.errno, errno.EROFS)
+            self._link(env, "built")
+
+        self._build(run, repository="fetched.git")
+
+    def test_git_finds_no_repository_above_the_project(self) -> None:
+        # The vendored crates are in the project. A build script of a vendored crate must not find the
+        # repository of the consuming project when it runs git. Make the project a repository and check
+        # that git in a directory of the project finds no repository with the environment of cargo.
+        _run(["git", "init", "--quiet", self.project], check=True)
+
+        def run(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
+            found = _run(
+                ["git", "-C", self.project / "checkout", "rev-parse", "--git-dir"],
+                env=env,
+                capture_output=True,
+            )
+            self.assertNotEqual(found.returncode, 0)
+            self._link(env, "built")
+
+        self._build(run)
 
     def test_builds_offline_without_git_sources(self) -> None:
         def run(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
