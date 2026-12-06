@@ -38,18 +38,18 @@
   },
   "python3": {
     "repository": "astral-sh/python-build-standalone",
-    "release": "20261124",
+    "release": "20261201",
     "platforms": {
       "arm64": {
-        "artifact": "cpython-3.14.10+20261124-aarch64-unknown-linux-gnu-install_only.tar.gz",
-        "sha256": "4a5d38d83b7cab3b1ee53b9fe398ba5bf43d737acca4f7bc06b9deb6ac0e7405",
-        "size": 58939713,
+        "artifact": "cpython-3.14.10+20261201-aarch64-unknown-linux-gnu-install_only.tar.gz",
+        "sha256": "f413a2ffa1d4eedac2e2a8bff20a9940fc1a7f8e7710a9519fee6268180de8ec",
+        "size": 59051015,
         "strip_prefix": "python"
       },
       "x86_64": {
-        "artifact": "cpython-3.14.10+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz",
-        "sha256": "bfa2f9fe1691f14a98c37e206641058ad7116db117ac924fdcab744987107ad8",
-        "size": 76700449,
+        "artifact": "cpython-3.14.10+20261201-x86_64-unknown-linux-gnu-install_only.tar.gz",
+        "sha256": "aba74de36483922c75f15c424def465a0024885e5b01bf53cb56e465329af83c",
+        "size": 76641522,
         "strip_prefix": "python"
       }
     }
@@ -74,18 +74,18 @@
   },
   "ty": {
     "repository": "astral-sh/ty",
-    "release": "0.0.113",
+    "release": "1.2.0",
     "platforms": {
       "arm64": {
         "artifact": "ty-aarch64-unknown-linux-musl.tar.gz",
-        "sha256": "c615e25a5304d265e5705c12809d691548910a15b7a6157453ee54d56e350721",
-        "size": 14342936,
+        "sha256": "54ff3bf523f798b4204606bd43ca31dccec21eddfa4b36a7da0c7caa8eb36c5f",
+        "size": 14577689,
         "strip_prefix": "ty-aarch64-unknown-linux-musl"
       },
       "x86_64": {
         "artifact": "ty-x86_64-unknown-linux-musl.tar.gz",
-        "sha256": "398df5d060d0d783e5a4071b026066ef19e9ed8006c30d9c7765d652492f2d7c",
-        "size": 15517360,
+        "sha256": "3be5556dde298328e670db4f4088618e8e1a5666acb67ba1c4f48c7c8ffcb6bf",
+        "size": 15874564,
         "strip_prefix": "ty-x86_64-unknown-linux-musl"
       }
     }
@@ -126,17 +126,17 @@
   },
   "seaweedfs": {
     "repository": "seaweedfs/seaweedfs",
-    "release": "4.55",
+    "release": "4.56",
     "platforms": {
       "arm64": {
         "artifact": "linux_arm64.tar.gz",
-        "sha256": "ced87c09a2a5e87c7c94fd25e36c421670b97fded064026738a69f13ee8c7b96",
-        "size": 43256108
+        "sha256": "34b9eaada26c42c73de8a76c12810ceede0803ac9afb608c9beca83a53fb032e",
+        "size": 45895769
       },
       "x86_64": {
         "artifact": "linux_amd64.tar.gz",
-        "sha256": "f156c609eeaf9e5fcfeea33fd70411222005f83760aa95893c9d58eff006b45c",
-        "size": 49059307
+        "sha256": "a8e88eddf8d3d11bcc1ed9da13f005a62f30d2c960d0f33e1ad1c34642223a77",
+        "size": 52108585
       }
     }
   },
@@ -164,25 +164,25 @@
   },
   "gh": {
     "repository": "cli/cli",
-    "release": "v2.106.0",
+    "release": "v2.106.1",
     "platforms": {
       "arm64": {
-        "artifact": "gh_2.106.0_linux_arm64.tar.gz",
-        "sha256": "5e8a0c51e1a8345f36bd0b8bb88604b6a5388df16f3ab3e3b9b6d794fa223a67",
-        "size": 13734973,
-        "strip_prefix": "gh_2.106.0_linux_arm64"
+        "artifact": "gh_2.106.1_linux_arm64.tar.gz",
+        "sha256": "b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024",
+        "size": 13813233,
+        "strip_prefix": "gh_2.106.1_linux_arm64"
       },
       "x86_64": {
-        "artifact": "gh_2.106.0_linux_amd64.tar.gz",
-        "sha256": "a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033",
-        "size": 15101741,
-        "strip_prefix": "gh_2.106.0_linux_amd64"
+        "artifact": "gh_2.106.1_linux_amd64.tar.gz",
+        "sha256": "1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d",
+        "size": 15191210,
+        "strip_prefix": "gh_2.106.1_linux_amd64"
       }
     }
   },
   "quarry": {
     "repository": "https://github.com/amutable/quarry",
     "ref": "main",
-    "commit": "92e45cd1783234b0869b19d9aa825e3d34bb8f7f"
+    "commit": "2d42d5e38ad09328ded956f8f1e498c7b177ac7b"
   }
 }
