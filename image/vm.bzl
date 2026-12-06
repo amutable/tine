@@ -9,6 +9,7 @@ load("//distribution:defs.bzl", "distribution")
 load(":boot.bzl", "DirectBootInfo")
 load(":ddi.bzl", "DdiInfo", "DiskConversionInfo", "SIZE_PATTERN")
 load(":extension.bzl", "ExtensionInfo", "check_portable", "ddi_image_name", "system_extension")
+load(":publish.bzl", "PublishedInfo")
 
 # vmspawn takes the kernel command line as its own trailing arguments, and only the build knows the
 # one a direct kernel boot needs, as the UKI's carries the root hash. So the runner reads it from the
@@ -27,7 +28,8 @@ VmInfo = provider(
   network and `autologin`.
 - `credentials`: the credentials by name, for `--set-credential=`.
 - `cmdline`: the kernel command line arguments, the words of `cmdline_file` and then `cmdline_extra`.
-- `image`: the disk the machine boots.
+- `image`: the disk the machine boots, a link named after the target.
+- `version`: the version of the disk; may be null for a disk built outside of tine.
 - `coco`, `linux`, `secure_boot` and `tpm`: the attributes, for a harness to know what to expect, with
   `linux` resolved from a disk without an ESP and `tpm` from `secure_boot` when unset. An override in
   the target's `vmspawn_args` doesn't change them.
@@ -119,6 +121,8 @@ def _image_vm_impl(ctx: AnalysisContext) -> list[Provider]:
     # link named after the target keeps the name short, and the suffix.
     image = ctx.actions.symlink_file(ctx.label.name, _image(ctx.attrs.image, ctx.attrs.image_format))
 
+    published = ctx.attrs.image.get(PublishedInfo)
+
     # Unset, Secure Boot brings a TPM for the expected-PCR policy to be measured into. Always say
     # which: left to itself, vmspawn attaches one whenever swtpm is installed, which the tools box does.
     tpm = ctx.attrs.tpm if ctx.attrs.tpm != None else ctx.attrs.secure_boot
@@ -203,6 +207,7 @@ def _image_vm_impl(ctx: AnalysisContext) -> list[Provider]:
                 "linux": linux,
                 "secure_boot": ctx.attrs.secure_boot,
                 "tpm": tpm,
+                "version": published.version if published != None else None,
                 "vmspawn_args": options,
             },
             spec = spec.as_output(),
