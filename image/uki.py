@@ -303,7 +303,7 @@ def main(argv: list[str] | None = None) -> None:
             fail("uki: the image ships no /usr/lib/os-release (ukify needs it) — install a release package")
         stub = tree / "usr/lib/systemd/boot/efi" / f"linux{efi_arch}.efi.stub"
         if not stub.exists():
-            fail("uki: the image ships no systemd-boot stub — install systemd-boot-unsigned")
+            fail(f"uki: the image ships no systemd-boot stub /{stub.relative_to(tree)}")
 
         root_hash = spec["root_hash"]
         base = _cmdline(
@@ -321,7 +321,7 @@ def main(argv: list[str] | None = None) -> None:
         profile_pes = []
         addon_stub = tree / "usr/lib/systemd/boot/efi" / f"addon{efi_arch}.efi.stub"
         if profiles and not addon_stub.exists():
-            fail("uki: the image ships no addon stub — install systemd-boot-unsigned")
+            fail(f"uki: the image ships no addon stub /{addon_stub.relative_to(tree)}")
         for profile in profiles:
             section = scratch / f"{profile['id']}.profile"
             section.write_text(_profile_section(profile, spec["profile_fields"]))

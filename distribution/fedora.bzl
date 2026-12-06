@@ -11,6 +11,7 @@ load("//package:manager.bzl", "package_manager")
 load("//package:release.bzl", "os_release")
 load("//package:repository.bzl", "repository_universe")
 load("//package_system/rpm:rules.bzl", "PACKAGE_SYSTEM", "rpm_remote_repository")
+load("//platform:architecture.bzl", "architecture")
 
 _FEDORA_KEY_URL = "https://src.fedoraproject.org/rpms/fedora-repos/raw/rawhide/f/RPM-GPG-KEY-fedora-{}-primary"
 
@@ -39,10 +40,15 @@ _FEDORA_PACKAGE_SETS = {
         "fedora-release",
         "kernel-core",
         "systemd",
-        "systemd-boot-unsigned",
         "systemd-udev",
         "util-linux",
-    ],
+    ]
+    # systemd 263 ships the boot loader and stubs of every EFI architecture as noarch
+    # packages everywhere; all of them provide s-b-unsigned, so we need to be specific.
+    + architecture.select({
+        "arm64": ["systemd-boot-unsigned-aa64"],
+        "x86_64": ["systemd-boot-unsigned-x64"],
+    }),
     "buildroot": ["@buildsys-build"],
     "initrd": [
         "bash",
@@ -58,9 +64,9 @@ _FEDORA_PACKAGE_SETS = {
 }
 
 def _merge_package_sets(
-    defaults: dict[str, list[str]],
+    defaults: dict[str, list[str] | Select],
     overrides: dict[str, list[str]],
-) -> dict[str, list[str]]:
+) -> dict[str, list[str] | Select]:
     package_sets = dict(defaults)
     package_sets.update(overrides)
     return package_sets
