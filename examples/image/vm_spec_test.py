@@ -12,7 +12,17 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-_FIELDS = {"cmdline", "coco", "credentials", "image", "linux", "secure_boot", "tpm", "vmspawn_args"}
+_FIELDS = {
+    "cmdline",
+    "coco",
+    "credentials",
+    "image",
+    "linux",
+    "secure_boot",
+    "tpm",
+    "version",
+    "vmspawn_args",
+}
 
 
 class VmSpecTest(unittest.TestCase):
@@ -35,6 +45,7 @@ class VmSpecTest(unittest.TestCase):
         """
         self.assert_build_output(spec["image"], "/" + name)
         self.assertEqual(Path(spec["image"]).resolve().suffix, ".qcow2")
+        self.assertEqual(spec["version"], "unversioned")
         self.assertEqual(
             spec["vmspawn_args"][:5],
             ["--image", spec["image"], "--image-format=qcow2", "--ephemeral", "--kvm=yes"],
