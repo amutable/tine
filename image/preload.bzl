@@ -12,15 +12,20 @@ load(":ddi.bzl", "DISK_FORMATS", "DdiInfo", "DiskConversionInfo", "SIZE_PATTERN"
 load(":extension.bzl", "ExtensionInfo", "check_portable", "ddi_image_name", "system_extension")
 load(":image.bzl", "IMAGE_TOOLS_ATTR", "ImageToolsInfo", "spec_path")
 
-def _esp_path(directory: str, disk: Artifact) -> str:
-    """Where `disk` goes on the ESP: <name>_<version>_<arch>.raw in <name>.raw.v below `directory`.
+def _esp_path(directory: str, disk: Artifact, versioned: bool) -> str:
+    """Where `disk` goes on the ESP below `directory`.
 
-    That is how systemd-sysupdate and systemd-vpick lay out the versions of one image. vpick reads the
-    version and architecture from what sits between the image name and ".raw", so drop the DDI's class
-    suffix. The directory gives systemd the image name.
+    With `versioned=True` it uses the systemd-sysupdate layout. vpick reads the version and
+    architecture from what sits between the image name and ".raw", so drop the DDI's class suffix.
+    The directory gives systemd the image name.
+
+    Unversioned, it is <name>.raw, from which systemd takes the image name.
     """
+    name = ddi_image_name(disk)
+    if not versioned:
+        return "/{}/{}.raw".format(directory, name)
     stem = disk.basename.removesuffix(".raw").removesuffix(".sysext").removesuffix(".confext")
-    return "/{}/{}.raw.v/{}.raw".format(directory, ddi_image_name(disk), stem)
+    return "/{}/{}.raw.v/{}.raw".format(directory, name, stem)
 
 def _ddi_preloaded_disk_impl(ctx: AnalysisContext) -> list[Provider]:
     base_info = ctx.attrs.base[DdiInfo]
@@ -42,7 +47,7 @@ def _ddi_preloaded_disk_impl(ctx: AnalysisContext) -> list[Provider]:
         sources.append(("portables", dep[DdiInfo].disk))
     files = {}
     for directory, disk in sources:
-        path = _esp_path(directory, disk)
+        path = _esp_path(directory, disk, ctx.attrs.versioned)
         if path in files:
             fail("ddi_preloaded_disk: two DDIs go to {}".format(path))
         files[path] = disk
@@ -105,6 +110,10 @@ _ddi_preloaded_disk = rule(
             attrs.dep(providers = [DdiInfo]),
             default = [],
             doc = "portable service images and their extensions, put on the ESP below /portables",
+        ),
+        "versioned": attrs.bool(
+            default = True,
+            doc = "whether the DDIs go to the ESP in the layout of systemd-sysupdate, or as plain <name>.raw",
         ),
         "virtual_size": attrs.option(
             attrs.string(),

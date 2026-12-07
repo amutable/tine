@@ -1038,10 +1038,15 @@ image.ddi_preloaded_disk(
   `/extensions/<name>.raw.v/<name>_<version>_<arch>.raw` on the ESP, regardless of its classes.
 - `portables` (list of portable images and extensions with the `portable` scope): A DDI goes to
   `/portables/<name>.raw.v/<name>_<version>_<arch>.raw` on the ESP.
+- `versioned` (bool, default `True`): With `False`, a DDI goes to `/extensions/<name>.raw` or
+  `/portables/<name>.raw` instead.
 - `virtual_size` (size string such as `"20G"`): Same as for `image.disk()`. It defaults to the base's.
 
-These paths are compatible with `systemd-sysupdate` transfer files and `systemd-vpick` versioning,
-so that updates replace the preloaded extensions.
+The versioned paths are compatible with `systemd-sysupdate` transfer files and `systemd-vpick` versioning,
+so that updates replace the preloaded extensions. Use `versioned = False` for DDIs that only change
+together with the disk, such as an `ID=_any` extension: units and tools then refer to them by a fixed path,
+without resolving a `.v` directory. Such DDIs are not `systemd-sysupdate` targets, and the
+disk can hold only one version of each.
 
 Nothing currently merges or attaches the DDIs at boot: systemd does not look for extensions and
 portable images in the ESP. Booting/instantiation needs to do that with creating symlinks to `/run`

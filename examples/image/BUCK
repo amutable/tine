@@ -638,6 +638,34 @@ assert {k: v for k, v in ami.items() if k not in names} == {k: v for k, v in imp
     distro = _FEDORA,
 )
 
+# The same DDIs as plain <name>.raw, for a disk that is only ever replaced as a whole.
+image.ddi_preloaded_disk(
+    name = "boot-demo-preloaded-unversioned",
+    base = ":boot-demo",
+    extensions = _PRELOADED_EXTENSIONS,
+    portables = _PRELOADED_PORTABLES,
+    versioned = False,
+)
+
+box.sh_test(
+    name = "preloaded-unversioned-test",
+    labels = ["image"],
+    box = "@tine//tools:dev.box",
+    script = """
+disk=$(mktemp)
+zstd -q -f -d -o "$disk" "$1"
+offset=$(systemd-repart --dry-run=yes --definitions="$(mktemp -d)" --json=short --no-pager "$disk" | jq '.[] | select(.type == "esp").offset')
+listing=$(mdir -i "$disk@@$offset" -b ::/extensions ::/portables | sort)
+echo "$listing"
+test "$listing" = "::/extensions/demo-confext.raw
+::/extensions/demo-ext.raw
+::/portables/demo-portable-ext.raw
+::/portables/demo-portable.raw"
+""",
+    args = ["$(location :boot-demo-preloaded-unversioned.fedora)"],
+    distro = _FEDORA,
+)
+
 # A file tree that differs per distribution is one copy whose source is a select, rather than a
 # target per distribution and an alias choosing between them. A distribution the select names no
 # tree for gets `None`, which copies nothing; only arch ships one so every other exercises that.
