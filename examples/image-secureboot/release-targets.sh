@@ -44,7 +44,8 @@ marks() { jq -c --arg name "$1" ".signed.targets[\$name].custom.quarry | $2" "$t
 [ "$(marks "$extension" '.update')" = "true" ] || fail "$extension is not an update"
 want=$(jq -c --arg name "$extension" '.files[$name].root_hash' "$description")
 [ "$(marks "$extension" '."verity-root-hash"')" = "$want" ] || fail "$extension has another verity root hash"
-want='["demo-ext_0_'$arch'.cdx.json","demo-ext_0_'$arch'.spdx.json"]'
-[ "$(marks "$extension" '."supplemented-by" | keys')" = "$want" ] || fail "$extension does not bring its SBOMs"
+want='["demo-ext_0_'$arch'.cdx.json","demo-ext_0_'$arch'.spdx.json","demo-ext_0_'$arch'.sysext.verity.crt"]'
+[ "$(marks "$extension" '."supplemented-by" | keys')" = "$want" ] ||
+    fail "$extension does not bring its SBOMs and the certificate of its verity signature"
 [ "$(marks "image_0_$arch.qcow2" '.update')" = "null" ] || fail "the qcow2 disk is an update"
 exit "$failed"

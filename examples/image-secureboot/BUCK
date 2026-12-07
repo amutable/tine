@@ -293,7 +293,9 @@ box.sh_test(
         "arch": ["tar.zst", "pacman"],
         "debian": ["tar.zst", "deb"],
         "fedora": ["sqlite", "rpm"],
-    }),
+    })
+    # The certificates of the keys that sign the verity partitions of the disk and the extension
+    + ["$(location {}[cert])".format(_SIGNING), "$(location :extension-signing[cert])"],
 )
 
 box.sh_test(

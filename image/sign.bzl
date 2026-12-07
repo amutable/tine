@@ -59,6 +59,14 @@ def resolve_signing_key(dep: Dependency | None) -> SigningKeyInfo | None:
     """Read an optional signing key attribute, None meaning the role is unsigned."""
     return dep[SigningKeyInfo] if dep != None else None
 
+def resolve_signing_certificate(dep: Dependency | None) -> Artifact | None:
+    """Read the PEM certificate of an optional signing key attribute, None meaning the role is unsigned.
+
+    A key held by a token has a URI, not a file, for a certificate, so this reads the file every key
+    rule publishes as `[cert]`.
+    """
+    return dep[DefaultInfo].sub_targets["cert"][DefaultInfo].default_outputs[0] if dep != None else None
+
 def signing_key_spec(key: SigningKeyInfo | None) -> dict[str, typing.Any] | None:
     """The key as one driver-spec object (ddi.py's KeySpec), None when unsigned."""
     if key == None:
