@@ -24,6 +24,9 @@ class DirectoriesTest(unittest.TestCase):
         targets = ["/extensions/e.raw.v/e_1_x86-64.raw", "/extensions/e.raw.v/e_2_x86-64.raw"]
         self.assertEqual(directories(PRESENT, targets), ["/extensions/e.raw.v"])
 
+    def test_creates_only_missing_top_directories_for_unversioned(self) -> None:
+        self.assertEqual(directories(PRESENT, ["/extensions/e.raw", "/portables/p.raw"]), ["/portables"])
+
     def test_matches_regardless_of_case(self) -> None:
         self.assertEqual(directories(PRESENT, ["/efi/linux/a.efi"]), ["/efi/linux"])
 
