@@ -32,6 +32,9 @@ _SBOM_TYPES = {
     "cyclonedx": "application/vnd.cyclonedx+json",
 }
 
+# A certificate is published as PEM, for which RFC 8555 registered this type.
+_CERTIFICATE_TYPE = "application/pem-certificate-chain"
+
 
 class Entry(TypedDict):
     """One file of the release's description, see docs/user/images.md."""
@@ -91,6 +94,8 @@ def supplement_type(entry: Entry) -> dict[str, str]:
         return {"type": _SBOM_TYPES[subkind]}
     if entry["kind"] == "pkgdb":
         return {"type": "application/vnd.amutable.pkgdb"}
+    if entry["kind"] == "certificate":
+        return {"type": _CERTIFICATE_TYPE}
     return {}
 
 
@@ -103,11 +108,17 @@ def _scans(files: dict[str, Entry], image: str) -> list[str]:
     return _of_image(files, image, lambda e: e["kind"] in ("sbom", "pkgdb"))
 
 
+def _verity_certificates(files: dict[str, Entry], image: str) -> list[str]:
+    """Return the certificate that verifies the verity signature of `image`."""
+    return _of_image(files, image, lambda e: e["kind"] == "certificate" and e.get("subkind") == "verity")
+
+
 def supplements(name: str, files: dict[str, Entry]) -> list[str]:
     """Return what is fetched alongside `name`, based on the description's roles.
 
     A UKI brings its usr partition and the initrd's listings. The usr partition brings its verity
-    partitions and its own listings. An extension or a portable image brings its listings.
+    partitions, the certificate of their signature and its own listings. An extension or a portable
+    image brings the certificate of its verity signature and its listings.
     """
     entry = files[name]
     image = entry["image"]
@@ -115,9 +126,9 @@ def supplements(name: str, files: dict[str, Entry]) -> list[str]:
         return _of_image(files, image, lambda e: _partition(e) == "usr") + _scans(files, image + ".initrd")
     if _partition(entry) == "usr":
         verity = _of_image(files, image, lambda e: (_partition(e) or "").startswith("usr-"))
-        return verity + _scans(files, image)
+        return verity + _verity_certificates(files, image) + _scans(files, image)
     if _is_ddi(entry):
-        return _scans(files, image)
+        return _verity_certificates(files, image) + _scans(files, image)
     return []
 
 

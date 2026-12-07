@@ -8,10 +8,12 @@
 # halves of the root hash (which is what lets systemd-sysupdate give the partitions it writes the
 # UUIDs dissection pairs them by), and that the ESP is not among them. Assert that the release's
 # description lists every published file with its kind, image and version, and gives the verity root
-# hash to the usr partition and the extension.
+# hash to the usr partition and the extension. Assert that the disk and the extension publish the
+# certificates of the keys that sign their verity partitions.
 set -euo pipefail
 
 directory=$1 roothash_file=$2 arch=$3 pkgdb_suffix=$4 pkgdb_system=$5
+image_certificate=$6 extension_certificate=$7
 roothash=$(cat "$roothash_file")
 names=$(ls "$directory")
 description=$directory/artifacts_$arch.json
@@ -32,6 +34,7 @@ for expected in "$image.raw" "$image.qcow2" "$image.efi" "$image.vmlinuz" "$imag
     "$image.spdx.json" "$image.cdx.json" "$image.pkgdb.$pkgdb_suffix" \
     "$image.initrd.spdx.json" "$image.initrd.cdx.json" \
     "$extension.spdx.json" "$extension.cdx.json" "$extension.sysext.roothash" \
+    "$image.verity.crt" "$extension.sysext.verity.crt" \
     "artifacts_$arch.json" "$usr" "$usr_verity"; do
     grep -qx "$expected" <<< "$names" || fail "$expected is missing"
 done
@@ -71,8 +74,15 @@ $usr_verity ["$image","partition","usr-verity","$version"]
 $extension.sysext.raw ["$extension.sysext","extension","sysext","$version"]
 $extension.sysext.Uapi16Manifest ["$extension.sysext","listing","uapi16manifest","$version"]
 $extension.sysext.roothash ["$extension.sysext","roothash",null,"$version"]
+$image.verity.crt ["$image","certificate","verity","$version"]
+$extension.sysext.verity.crt ["$extension.sysext","certificate","verity","$version"]
 $extension.spdx.json ["$extension.sysext","sbom","spdx","$version"]
 EOF
+
+cmp -s "$directory/$image.verity.crt" "$image_certificate" ||
+    fail "$image.verity.crt is not the certificate of the disk's verity key"
+cmp -s "$directory/$extension.sysext.verity.crt" "$extension_certificate" ||
+    fail "$extension.sysext.verity.crt is not the certificate of the extension's verity key"
 
 # The list above leaves out some files, such as the ESP listing, so this check covers every file.
 unversioned=$(jq -r --arg version "$version" \

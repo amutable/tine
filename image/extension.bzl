@@ -117,6 +117,7 @@ def _declare_preset(
     copy_files: list[str],
     seed: str | None,
     verity_key: SigningKeyInfo | None,
+    verity_certificate: Artifact | None,
     compression: str | None,
     compression_level: str | None,
     configuration: str,
@@ -131,6 +132,7 @@ def _declare_preset(
     names the DDI and adds the class suffix of an extension to `basename`. It is also the DDI's image
     in the release's description, so that a sysext and a confext of one name are two images. `version`
     is the version in `basename`. The release's description gives it to every file of the DDI.
+    `verity_certificate` is the certificate of `verity_key`, which the DDI publishes beside it.
     """
     # The partitions match the definitions systemd-repart --make-ddi uses, so that a DDI does not
     # depend on the systemd version of the box that builds it.
@@ -164,12 +166,15 @@ def _declare_preset(
         operations = operations,
     )
     info = output.info
+    artifacts = {
+        info.disk.basename: PublishedFile(artifact = info.disk, kind = kind, subkind = subkind),
+        info.manifest.basename: PublishedFile(artifact = info.manifest, kind = "listing", subkind = "uapi16manifest"),
+        info.root_hash.hash.basename: PublishedFile(artifact = info.root_hash.hash, kind = "roothash"),
+    }
+    if verity_certificate != None:
+        artifacts["{}.verity.crt".format(filename)] = PublishedFile(artifact = verity_certificate, kind = "certificate", subkind = "verity")
     published = PublishedInfo(
-        artifacts = {
-            info.disk.basename: PublishedFile(artifact = info.disk, kind = kind, subkind = subkind),
-            info.manifest.basename: PublishedFile(artifact = info.manifest, kind = "listing", subkind = "uapi16manifest"),
-            info.root_hash.hash.basename: PublishedFile(artifact = info.root_hash.hash, kind = "roothash"),
-        },
+        artifacts = artifacts,
         image = filename,
         version = version,
     )
@@ -195,6 +200,7 @@ def declare_extension(
     release: dict[str, str] = {},
     seed: str | None = None,
     verity_key: SigningKeyInfo | None = None,
+    verity_certificate: Artifact | None = None,
     compression: str | None,
     compression_level: str | None,
     compress: bool,
@@ -262,6 +268,7 @@ def declare_extension(
         copy_files = copy_files,
         seed = seed,
         verity_key = verity_key,
+        verity_certificate = verity_certificate,
         compression = compression,
         compression_level = compression_level,
         configuration = configuration,
@@ -298,6 +305,7 @@ def declare_portable(
     configuration: str,
     seed: str | None = None,
     verity_key: SigningKeyInfo | None = None,
+    verity_certificate: Artifact | None = None,
     compression: str | None,
     compression_level: str | None,
     compress: bool,
@@ -319,6 +327,7 @@ def declare_portable(
         copy_files = ["/"],
         seed = seed,
         verity_key = verity_key,
+        verity_certificate = verity_certificate,
         compression = compression,
         compression_level = compression_level,
         configuration = configuration,

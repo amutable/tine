@@ -909,6 +909,11 @@ The `files` key maps each published name to an entry with these fields:
   - `extension` with its classes as its subkind, `sysext`, `confext` or `sysext+confext`.
   - `portable`, which has no subkind.
   - `roothash` is the verity root hash file of an extension or a portable image and has no subkind.
+  - `certificate` with what it verifies as its subkind. `verity` is the PEM certificate of the
+    `verity_key` that signed the verity partitions of a disk, an extension or a portable image, published
+    as `<image>.verity.crt` next to them. systemd verifies with it in userspace from `/etc/verity.d/`, and
+    systemd-keyring-setup enrolls it into the kernel's dm-verity keyring at boot when it is passed as the
+    credential `keyring-setup.dm-verity.<name>`.
   - `sbom` with the format as its subkind, `spdx` or `cyclonedx`.
   - `pkgdb` with the package system as its subkind, `rpm`, `deb` or `pacman`.
   - `listing` with the subkind `uapi16manifest`.

@@ -69,6 +69,7 @@ load(
 load(":publish.bzl", "PublishedFile", "PublishedInfo", "published_metadata_subtargets")
 load(
     ":sign.bzl",
+    "resolve_signing_certificate",
     "resolve_signing_key",
 )
 load(":version.bzl", "resolve_version")
@@ -294,6 +295,7 @@ def _extension_impl(ctx: AnalysisContext) -> list[Provider]:
         scope = ctx.attrs.scope,
         seed = ctx.attrs.seed,
         verity_key = resolve_signing_key(ctx.attrs.verity_key),
+        verity_certificate = resolve_signing_certificate(ctx.attrs.verity_key),
         compression = ctx.attrs.compression,
         compression_level = ctx.attrs.compression_level,
         configuration = configuration_identity(ctx.attrs._identity_release, ctx.attrs._identity_arch),
@@ -330,6 +332,7 @@ def _portable_impl(ctx: AnalysisContext) -> list[Provider]:
         name = ctx.label.name,
         seed = ctx.attrs.seed,
         verity_key = resolve_signing_key(ctx.attrs.verity_key),
+        verity_certificate = resolve_signing_certificate(ctx.attrs.verity_key),
         compression = ctx.attrs.compression,
         compression_level = ctx.attrs.compression_level,
         configuration = configuration_identity(ctx.attrs._identity_release, ctx.attrs._identity_arch),
@@ -642,6 +645,11 @@ def _disk_impl(ctx: AnalysisContext) -> list[Provider]:
     whole = composed.info.manifest
     if whole != None:
         artifacts[whole.basename] = PublishedFile(artifact = whole, kind = "listing", subkind = "uapi16manifest")
+    # The certificate that verifies the signature of the verity partitions, so that a machine can
+    # load it without reading it out of the signature partition.
+    verity_certificate = resolve_signing_certificate(ctx.attrs.verity_key)
+    if verity_certificate != None:
+        artifacts["{}.verity.crt".format(basename)] = PublishedFile(artifact = verity_certificate, kind = "certificate", subkind = "verity")
 
     published = PublishedInfo(
         artifacts = artifacts,
