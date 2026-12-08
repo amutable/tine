@@ -43,6 +43,7 @@ class TestBuildCargo(unittest.TestCase):
         self,
         run: Run,
         *,
+        git: dict[str, build.GitSource] | None = None,
         repository: str | None = None,
         root: str = "nested",
         src: str = "checkout",
@@ -56,7 +57,7 @@ class TestBuildCargo(unittest.TestCase):
             auditable="cargo-auditable",
             bin="bin",
             binaries=["example"],
-            git={},
+            git=git or {},
             repository=repository,
             root=root,
             src=src,
@@ -193,6 +194,25 @@ class TestBuildCargo(unittest.TestCase):
 
         self._build(run, repository="fetched.git")
 
+    def test_git_sources_have_a_path_named_by_their_commit(self) -> None:
+        # The repository's path in buck-out depends on more than its commit.
+        commit = "0123456789abcdef0123456789abcdef01234567"
+        (self.project / "fetched.git").mkdir()
+        (self.project / "fetched.git/HEAD").write_text("fetched", encoding="utf-8")
+        git: dict[str, build.GitSource] = {
+            commit: {"fields": {"git": "https://example.com/dep", "rev": "0123456"}, "repo": "fetched.git"}
+        }
+
+        def run(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
+            head = self.scratch / "git/0123456789ab.git/HEAD"
+            self.assertEqual(head.read_text(encoding="utf-8"), "fetched")
+            with self.assertRaises(OSError) as caught:
+                head.write_text("changed", encoding="utf-8")
+            self.assertEqual(caught.exception.errno, errno.EROFS)
+            self._link(env, "built")
+
+        self._build(run, git=git)
+
     def test_git_finds_no_repository_above_the_project(self) -> None:
         # The vendored crates are in the project. A build script of a vendored crate must not find the
         # repository of the consuming project when it runs git. Make the project a repository and check
@@ -243,7 +263,7 @@ class TestCargoConfig(unittest.TestCase):
             }
         }
         self.assertEqual(
-            build._cargo_config(Path("/vendor"), git),
+            build._cargo_config(Path("/vendor"), git, Path("/scratch/git")),
             '[source.crates-io]\nreplace-with = "vendored-sources"\n'
             "\n"
             '[source."git-0123456789ab-upstream"]\n'
@@ -252,7 +272,7 @@ class TestCargoConfig(unittest.TestCase):
             'replace-with = "git-0123456789ab"\n'
             "\n"
             "[source.git-0123456789ab]\n"
-            'git = "file:///repos/dep/.git"\n'
+            'git = "file:///scratch/git/0123456789ab.git"\n'
             f'rev = "{commit}"\n'
             "\n"
             '[source.vendored-sources]\ndirectory = "/vendor"\n',

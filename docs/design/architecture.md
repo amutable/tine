@@ -1122,7 +1122,10 @@ binaries of the last run instead of adding to them. A build that finds no previo
 reference, which is what CI and any `buck clean` produce.
 
 Every cargo build, mounted or not, runs in the action's scratch space, which the sandbox mounts at
-`/var/tmp`, outside the project. The driver bind-mounts the source tree at a fixed path there. Cargo searches
+`/var/tmp`, outside the project. The driver bind-mounts the source tree at a fixed path there. It mounts each
+fetched repository there too, at a path named by its commit, because cargo names its checkout of a git
+dependency after the repository's URL and writes the checkout's path into the binaries. The repository's own
+path in buck-out depends on how it was fetched, not only on its commit. Cargo searches
 every parent directory of the workspace for configuration and for a workspace manifest, and none of those
 parents is in the consuming repository. The project is read-only while the driver runs, and so is the bind of
 the source tree. Cargo's documentation says that a build script should write only into `OUT_DIR`, because two
