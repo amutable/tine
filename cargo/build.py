@@ -78,22 +78,42 @@ def _reject_local_config(source: Path, workspace: Path) -> None:
         directory = directory.parent
 
 
-def _cargo_config(vendor: Path, git: dict[str, GitSource]) -> str:
+def _cargo_config(vendor: Path, git: dict[str, GitSource], repositories: Path) -> str:
     """Point the registry at the vendored directory and every git source at its fetched repository.
 
     Cargo replaces a source as a whole, so each git dependency needs a stanza of its own: one
     section carrying the fields cargo identifies the source by (the section names are arbitrary),
-    replaced with one naming the local repository that stands in for the remote.
+    replaced with one naming the repository mounted under `repositories` that stands in for the remote.
     """
     sections = ['[source.crates-io]\nreplace-with = "vendored-sources"\n']
     for commit, source in sorted(git.items()):
         rendered = "".join(f'{name} = "{value}"\n' for name, value in source["fields"].items())
         local = f"git-{commit[:12]}"
         sections.append(f'[source."{local}-upstream"]\n{rendered}replace-with = "{local}"\n')
-        repo = Path(source["repo"]).absolute()
-        sections.append(f'[source.{local}]\ngit = "file://{repo}"\nrev = "{commit}"\n')
+        sections.append(
+            f'[source.{local}]\ngit = "file://{_repository(repositories, commit)}"\nrev = "{commit}"\n'
+        )
     sections.append(f'[source.vendored-sources]\ndirectory = "{vendor}"\n')
     return "\n".join(sections)
+
+
+def _repository(repositories: Path, commit: str) -> Path:
+    return repositories / f"{commit[:12]}.git"
+
+
+def _mount_repositories(stack: ExitStack, git: dict[str, GitSource], repositories: Path) -> None:
+    """Mount each fetched repository under `repositories`, at a path named by its commit.
+
+    Cargo checks a git source out into a directory named after a hash of its URL, and the path of that
+    checkout ends up in the binaries. A repository's path in buck-out is named after its contents, and two
+    fetches of one commit need not give the same bytes, because the git that fetches and its configuration
+    decide how the objects are stored. So the URL must not name it. The bind is read-only, because it is a
+    bind of a directory in the read-only project.
+    """
+    for commit, source in sorted(git.items()):
+        mounted = _repository(repositories, commit)
+        mounted.mkdir(parents=True)
+        stack.enter_context(Bind(source["repo"], mounted)).mount()
 
 
 def _mount_sources(stack: ExitStack, src: Path, repository: Path | None, build: Path) -> None:
@@ -142,6 +162,7 @@ def build_cargo(spec: Spec) -> None:
 
 def _build_cargo(spec: Spec, scratch: Path) -> None:
     build = scratch / "build"
+    repositories = scratch / "git"
     cargo_home = scratch / "cargo"
     target = scratch / "target"
     out = scratch / "bin"
@@ -151,7 +172,7 @@ def _build_cargo(spec: Spec, scratch: Path) -> None:
     # to cargo is therefore absolute.
     cargo_home.mkdir()
     (cargo_home / "config.toml").write_text(
-        _cargo_config(Path(spec["vendor"]).absolute(), spec["git"]),
+        _cargo_config(Path(spec["vendor"]).absolute(), spec["git"], repositories),
         encoding="utf-8",
     )
 
@@ -170,6 +191,7 @@ def _build_cargo(spec: Spec, scratch: Path) -> None:
         with ExitStack() as stack:
             repository = Path(spec["repository"]) if spec["repository"] is not None else None
             _mount_sources(stack, Path(spec["src"]), repository, build)
+            _mount_repositories(stack, spec["git"], repositories)
             workspace = build / spec["root"]
             _reject_local_config(build, workspace)
 
