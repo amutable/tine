@@ -20,7 +20,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import IO, NoReturn, TextIO, cast
 
@@ -280,6 +280,21 @@ def atomic_text_writer(path: Path) -> Generator[TextIO]:
     finally:
         # A successful replace already moved it away.
         temporary.unlink(missing_ok=True)
+
+
+@contextmanager
+def removed_on_exit(*paths: Path) -> Generator[None]:
+    """Remove each of `paths` with everything in it when the block ends, if it exists.
+
+    Buck empties an action's scratch space only before the action reruns, so a driver uses this to
+    remove what it keeps there that no later action reads.
+    """
+    try:
+        yield
+    finally:
+        for path in paths:
+            with suppress(FileNotFoundError):
+                shutil.rmtree(path)
 
 
 @contextmanager
