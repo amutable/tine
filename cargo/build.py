@@ -131,6 +131,16 @@ def build_cargo(spec: Spec) -> None:
     # The sandbox points TMPDIR at /var/tmp, which it backs with the action's scratch space. Buck
     # clears the scratch space before each run, so none of these paths exists yet.
     scratch = Path(tempfile.gettempdir())
+    # Unless the build directory is kept, nothing reads it or cargo's home again. A kept build
+    # directory is an output, which readonly_project() mounts at its path instead.
+    discarded = [scratch / "cargo"]
+    if spec["target"] is None:
+        discarded.append(scratch / "target")
+    with util.removed_on_exit(*discarded):
+        _build_cargo(spec, scratch)
+
+
+def _build_cargo(spec: Spec, scratch: Path) -> None:
     build = scratch / "build"
     cargo_home = scratch / "cargo"
     target = scratch / "target"
