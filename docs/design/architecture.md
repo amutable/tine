@@ -1142,7 +1142,8 @@ revision of the consuming repository, which is not an input of the build.
 
 Fetched or committed sources declare no build directory, and cargo keeps its build directory in scratch
 space: there is no edit cycle to speed up, and the large intermediate build artifacts are not uploaded to a
-shared cache.
+shared cache. The driver removes it along with cargo's home when the build ends, where Buck would leave
+them in scratch space until the action runs again.
 
 ### Go source builds
 

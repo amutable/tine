@@ -130,11 +130,23 @@ class TestBuildCargo(unittest.TestCase):
     def test_without_target_cargo_builds_in_scratch(self) -> None:
         def run(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
             self.assertEqual(Path(env["CARGO_TARGET_DIR"]), self.scratch / "target")
+            (Path(env["CARGO_HOME"]) / "git").mkdir()
             self._link(env, "built")
 
         self._build(run, target=None)
         self.assertEqual((self.project / "bin/example").read_text(encoding="utf-8"), "built")
         self.assertFalse((self.project / "incremental").exists())
+        self.assertEqual(sorted(path.name for path in self.scratch.iterdir()), ["bin", "build"])
+
+    def test_failure_leaves_no_build_directory_in_scratch(self) -> None:
+        def fail(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
+            (Path(env["CARGO_HOME"]) / "git").mkdir()
+            self._link(env, "broken")
+            raise subprocess.CalledProcessError(1, command)
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self._build(fail, target=None)
+        self.assertEqual(sorted(path.name for path in self.scratch.iterdir()), ["bin", "build"])
 
     def test_cargo_runs_outside_the_project(self) -> None:
         def run(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
