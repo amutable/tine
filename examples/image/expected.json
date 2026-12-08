@@ -35,6 +35,9 @@
     },
     "demo-ext.fedora": {
       "sha256": "7e7210307a99f208e876f198e85e4979fd319c5ecb59a30302136f4bf0951525"
+    },
+    "tine//examples/image-rust-project:hello.fedora[hello-cli]": {
+      "sha256": "ec8a168f13c58ff2bc56a80f0b8d80acd7e30c530b60f82ce2ae1e362dc4ce28"
     }
   },
   "x86_64": {
@@ -73,6 +76,9 @@
     },
     "demo-ext.fedora": {
       "sha256": "0788dad114fa8ff3afb55b10ff78fc4d7e47be98977c0015e4738dffe4e9e075"
+    },
+    "tine//examples/image-rust-project:hello.fedora[hello-cli]": {
+      "sha256": "da5f3759fc57a71b459f4c4f9f5f58d6fb6087b39776d35fc056ed359c53a745"
     }
   }
 }
