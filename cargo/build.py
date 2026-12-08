@@ -162,17 +162,15 @@ def build_cargo(spec: Spec) -> None:
 
 def _build_cargo(spec: Spec, scratch: Path) -> None:
     build = scratch / "build"
+    vendor = scratch / "vendor"
     repositories = scratch / "git"
     cargo_home = scratch / "cargo"
     target = scratch / "target"
     out = scratch / "bin"
 
-    # Cargo resolves a relative path in a config.toml against the directory that contains the file.
-    # Cargo also runs in the workspace, not in the project. Every project path that this driver passes
-    # to cargo is therefore absolute.
     cargo_home.mkdir()
     (cargo_home / "config.toml").write_text(
-        _cargo_config(Path(spec["vendor"]).absolute(), spec["git"], repositories),
+        _cargo_config(vendor, spec["git"], repositories),
         encoding="utf-8",
     )
 
@@ -191,6 +189,11 @@ def _build_cargo(spec: Spec, scratch: Path) -> None:
         with ExitStack() as stack:
             repository = Path(spec["repository"]) if spec["repository"] is not None else None
             _mount_sources(stack, Path(spec["src"]), repository, build)
+            # Cargo writes the paths of the vendored crates' sources into the binaries. Mount them at a
+            # fixed path, because their path in buck-out contains the isolation dir and the target that
+            # vendored them, such as buck-out/v2/..., which would change the binary.
+            vendor.mkdir()
+            stack.enter_context(Bind(spec["vendor"], vendor)).mount()
             _mount_repositories(stack, spec["git"], repositories)
             workspace = build / spec["root"]
             _reject_local_config(build, workspace)

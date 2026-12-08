@@ -37,6 +37,7 @@ class TestBuildCargo(unittest.TestCase):
         (self.source / "Cargo.toml").write_text('[package]\nname = "example"\n', encoding="utf-8")
         (self.source / "source.rs").write_text("original", encoding="utf-8")
         (self.project / "outside").write_text("outside", encoding="utf-8")
+        (self.project / "vendor").mkdir()
         self.runs = 0
 
     def _build(
@@ -137,7 +138,10 @@ class TestBuildCargo(unittest.TestCase):
         self._build(run, target=None)
         self.assertEqual((self.project / "bin/example").read_text(encoding="utf-8"), "built")
         self.assertFalse((self.project / "incremental").exists())
-        self.assertEqual(sorted(path.name for path in self.scratch.iterdir()), ["bin", "build"])
+        self.assertEqual(
+            sorted(path.name for path in self.scratch.iterdir()),
+            ["bin", "build", "vendor"],
+        )
 
     def test_failure_leaves_no_build_directory_in_scratch(self) -> None:
         def fail(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
@@ -147,7 +151,10 @@ class TestBuildCargo(unittest.TestCase):
 
         with self.assertRaises(subprocess.CalledProcessError):
             self._build(fail, target=None)
-        self.assertEqual(sorted(path.name for path in self.scratch.iterdir()), ["bin", "build"])
+        self.assertEqual(
+            sorted(path.name for path in self.scratch.iterdir()),
+            ["bin", "build", "vendor"],
+        )
 
     def test_cargo_runs_outside_the_project(self) -> None:
         def run(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
@@ -193,6 +200,17 @@ class TestBuildCargo(unittest.TestCase):
             self._link(env, "built")
 
         self._build(run, repository="fetched.git")
+
+    def test_vendored_crates_have_a_fixed_path(self) -> None:
+        (self.project / "vendor/crate").mkdir()
+
+        def run(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
+            config = (Path(env["CARGO_HOME"]) / "config.toml").read_text(encoding="utf-8")
+            self.assertIn(f'directory = "{self.scratch / "vendor"}"', config)
+            self.assertTrue((self.scratch / "vendor/crate").is_dir())
+            self._link(env, "built")
+
+        self._build(run)
 
     def test_git_sources_have_a_path_named_by_their_commit(self) -> None:
         # The repository's path in buck-out depends on more than its commit.
