@@ -18,6 +18,8 @@ load("@tine//image:defs.bzl", "image")
 cargo.package(
     name = "hello",
     binaries = ["hello-cli"],
+    # for reproducibility-test
+    visibility = ["tine//examples/image:"],
 )
 
 # A project with no dependencies. Its Cargo.lock lists only the project itself.

@@ -867,15 +867,18 @@ box.sh_test(
 )
 
 # [NAME, DIGEST, PATH] for each target expected.json tracks, per architecture. Sorted, so the command line
-# of reproducibility-test stays put when an entry is added and Buck reuses its cached run.
+# of reproducibility-test stays put when an entry is added and Buck reuses its cached run. A NAME is a target
+# of this package, or a full label for one elsewhere.
 _reproducibility_targets = {
-    arch: [(name, digests[name]["sha256"], "$(location :{})".format(name)) for name in sorted(digests)] for arch, digests in _expected.items()
+    arch: [(name, digests[name]["sha256"], "$(location {})".format(name if "//" in name else ":" + name)) for name in sorted(digests)]
+    for arch, digests in _expected.items()
 }
 
 # Compare the current builds to the checksums in ./expected.json to validate reproducibility: between
-# local developer machine and GitHub runner, at different times. Neither image has an external input
-# such as a git-derived version, so a digest only moves when the catalog pins a package the image
-# carries or a build rule changes what it writes. When one of those moved it legitimately, take over
+# local developer machine and GitHub runner, at different times. The Rust example's binary is tracked
+# too, because cargo writes the paths of its build into the binary. No tracked target has an external
+# input such as a git-derived version, so a digest only moves when the catalog pins a package that goes
+# into it or a build rule changes what it writes. When one of those moved it legitimately, take over
 # the digests a failure writes with `buck run tine//examples/image:refresh-expected` and commit them
 # with the change that moved them.
 box.sh_test(
