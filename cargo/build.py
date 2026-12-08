@@ -163,6 +163,7 @@ def build_cargo(spec: Spec) -> None:
 def _build_cargo(spec: Spec, scratch: Path) -> None:
     build = scratch / "build"
     vendor = scratch / "vendor"
+    auditable = scratch / "cargo-auditable"
     repositories = scratch / "git"
     cargo_home = scratch / "cargo"
     target = scratch / "target"
@@ -195,6 +196,12 @@ def _build_cargo(spec: Spec, scratch: Path) -> None:
             vendor.mkdir()
             stack.enter_context(Bind(spec["vendor"], vendor)).mount()
             _mount_repositories(stack, spec["git"], repositories)
+            # cargo-auditable makes itself cargo's RUSTC_WORKSPACE_WRAPPER, and cargo hashes the path of
+            # that wrapper into the symbols of the workspace's own crates. Run it from a fixed path,
+            # because its path in buck-out contains the isolation dir, such as buck-out/v2/..., which
+            # would change the binary.
+            auditable.touch()
+            stack.enter_context(Bind(spec["auditable"], auditable)).mount()
             workspace = build / spec["root"]
             _reject_local_config(build, workspace)
 
@@ -204,7 +211,7 @@ def _build_cargo(spec: Spec, scratch: Path) -> None:
             offline = [] if spec["git"] else ["--offline"]
             subprocess.run(
                 [
-                    Path(spec["auditable"]).absolute(),
+                    auditable,
                     "auditable",
                     "build",
                     "--release",
