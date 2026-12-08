@@ -109,6 +109,60 @@ class TestBuildGo(unittest.TestCase):
                 self.assertEqual((self.project / "gocache/state").read_text(), str(iteration + 1))
                 (self.project / "outside").write_text("writable again", encoding="utf-8")
 
+    def test_leaves_no_build_cache_or_modules_in_scratch(self) -> None:
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                scratch = self.scratch / f"scratch-{fail}"
+                scratch.mkdir()
+                spec = build.Spec(
+                    bin=f"bin-{fail}",
+                    build_mode=None,
+                    cgo=None,
+                    cgo_cflags=[],
+                    gocache=None,
+                    goarch="amd64",
+                    linker_flags=[],
+                    module_cache_dir=None,
+                    packages={"example": "."},
+                    root="",
+                    src="checkout",
+                    tags=[],
+                    test_packages=None,
+                    tests=None,
+                    toolchain=None,
+                )
+
+                def run(
+                    command: list[str],
+                    *,
+                    check: bool,
+                    cwd: Path,
+                    env: dict[str, str],
+                    fails: bool = fail,
+                    within: Path = scratch,
+                ) -> None:
+                    for variable in ("GOCACHE", "GOMODCACHE"):
+                        self.assertEqual(Path(env[variable]).parent, within)
+                        (Path(env[variable]) / "a").mkdir(parents=True)
+                        (Path(env[variable]) / "a" / "b").write_text("cached", encoding="utf-8")
+                    if fails:
+                        raise subprocess.CalledProcessError(1, command)
+                    Path(command[command.index("-o") + 1]).write_text("built", encoding="utf-8")
+
+                with (
+                    chdir(self.project),
+                    patch.object(build, "_package", return_value="example.com/example"),
+                    patch.object(build.subprocess, "run", side_effect=run),
+                    patch.object(tempfile, "tempdir", str(scratch)),
+                ):
+                    if fail:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            build.build_go(spec)
+                    else:
+                        build.build_go(spec)
+
+                self.assertEqual([path.name for path in scratch.iterdir()], ["bin"])
+
 
 class TestCompileTests(unittest.TestCase):
     @override

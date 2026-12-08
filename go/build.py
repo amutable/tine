@@ -153,6 +153,16 @@ def build_go(spec: Spec) -> None:
     """Build a Go module in its source directory, in a read-only project."""
     # The sandbox points TMPDIR at /var/tmp, which it backs with the action's scratch space.
     scratch = Path(tempfile.gettempdir())
+    # Unless the build cache is kept, nothing reads it or the modules extracted for the build again.
+    # A kept build cache is an output, which readonly_project() mounts at its path instead.
+    discarded = [scratch / "modules"]
+    if spec["gocache"] is None:
+        discarded.append(scratch / "gocache")
+    with util.removed_on_exit(*discarded):
+        _build_go(spec, scratch)
+
+
+def _build_go(spec: Spec, scratch: Path) -> None:
     out = scratch / "bin"
 
     gocache = scratch / "gocache"
@@ -172,7 +182,7 @@ def build_go(spec: Spec) -> None:
     # -trimpath and -buildvcs=false are for reproducibility: no absolute paths in the binaries, no
     # VCS stamp from whatever the checkout happens to carry. -mod=readonly refuses to touch
     # go.mod/go.sum, making a stale pin a build failure rather than a silent re-resolution.
-    # -modcacherw so that buck can clean the scratch space.
+    # -modcacherw so that the extracted modules can be removed again.
     flags = ["-buildvcs=false", "-mod=readonly", "-modcacherw", "-trimpath"]
     # go test -c also reads GOFLAGS, so the test binaries are linked in the same build mode as the binaries.
     if spec["build_mode"] is not None:
