@@ -38,6 +38,7 @@ class TestBuildCargo(unittest.TestCase):
         (self.source / "source.rs").write_text("original", encoding="utf-8")
         (self.project / "outside").write_text("outside", encoding="utf-8")
         (self.project / "vendor").mkdir()
+        (self.project / "cargo-auditable").write_text("auditable", encoding="utf-8")
         self.runs = 0
 
     def _build(
@@ -140,7 +141,7 @@ class TestBuildCargo(unittest.TestCase):
         self.assertFalse((self.project / "incremental").exists())
         self.assertEqual(
             sorted(path.name for path in self.scratch.iterdir()),
-            ["bin", "build", "vendor"],
+            ["bin", "build", "cargo-auditable", "vendor"],
         )
 
     def test_failure_leaves_no_build_directory_in_scratch(self) -> None:
@@ -153,7 +154,7 @@ class TestBuildCargo(unittest.TestCase):
             self._build(fail, target=None)
         self.assertEqual(
             sorted(path.name for path in self.scratch.iterdir()),
-            ["bin", "build", "vendor"],
+            ["bin", "build", "cargo-auditable", "vendor"],
         )
 
     def test_cargo_runs_outside_the_project(self) -> None:
@@ -208,6 +209,14 @@ class TestBuildCargo(unittest.TestCase):
             config = (Path(env["CARGO_HOME"]) / "config.toml").read_text(encoding="utf-8")
             self.assertIn(f'directory = "{self.scratch / "vendor"}"', config)
             self.assertTrue((self.scratch / "vendor/crate").is_dir())
+            self._link(env, "built")
+
+        self._build(run)
+
+    def test_cargo_auditable_has_a_fixed_path(self) -> None:
+        def run(command: list[str | Path], cwd: Path, env: dict[str, str]) -> None:
+            self.assertEqual(command[0], self.scratch / "cargo-auditable")
+            self.assertEqual(Path(command[0]).read_text(encoding="utf-8"), "auditable")
             self._link(env, "built")
 
         self._build(run)
