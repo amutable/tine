@@ -667,15 +667,15 @@ assert description["files"] == expected, description
 
 # The same DDIs as plain <name>.raw, for a disk that is only ever replaced as a whole.
 image.ddi_preloaded_disk(
-    name = "boot-demo-preloaded-unversioned",
+    name = "boot-demo-preloaded-plain",
     base = ":boot-demo",
     extensions = _PRELOADED_EXTENSIONS,
     portables = _PRELOADED_PORTABLES,
-    versioned = False,
+    sysupdate_layout = False,
 )
 
 box.sh_test(
-    name = "preloaded-unversioned-test",
+    name = "preloaded-plain-test",
     labels = ["image"],
     box = "@tine//tools:dev.box",
     script = """
@@ -689,7 +689,7 @@ test "$listing" = "::/extensions/demo-confext.raw
 ::/portables/demo-portable-ext.raw
 ::/portables/demo-portable.raw"
 """,
-    args = ["$(location :boot-demo-preloaded-unversioned.fedora)"],
+    args = ["$(location :boot-demo-preloaded-plain.fedora)"],
     distro = _FEDORA,
 )
 
