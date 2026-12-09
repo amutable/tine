@@ -37,8 +37,8 @@ PublishedInfo = provider(
         "artifacts": provider_field(dict[str, PublishedFile]),
         "image": provider_field(str),
         "partitions": provider_field(list[PartitionInfo], default = []),
-        # A rule outside tine may publish files of an image that has no version. The release's
-        # description then has no `version` key for those files.
+        # A preloaded disk, or a rule outside tine, may publish files of an image that has no version.
+        # The release's description then has no `version` key for those files.
         "version": provider_field(str | None, default = None),
     },
 )

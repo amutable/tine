@@ -638,6 +638,33 @@ assert {k: v for k, v in ami.items() if k not in names} == {k: v for k, v in imp
     distro = _FEDORA,
 )
 
+# Artifacts of publishing a preloaded disk
+image.artifacts(
+    name = "preloaded-release",
+    targets = [":boot-demo-imported-preloaded", ":boot-demo-imported-preloaded[ami]"],
+)
+
+box.sh_test(
+    name = "preloaded-release-test",
+    labels = ["image"],
+    box = "@tine//tools:dev.box",
+    script = """
+python3 -c '
+import json, pathlib, sys
+release = pathlib.Path(sys.argv[1])
+description = json.loads(next(release.glob("artifacts_*.json")).read_text())
+image = "boot-demo-imported-preloaded"
+expected = {
+    image + ".ami.json": {"image": image, "kind": "ami"},
+    image + ".raw.zst": {"image": image, "kind": "disk", "subkind": "raw.zst"},
+}
+assert description["files"] == expected, description
+' "$@"
+""",
+    args = ["$(location :preloaded-release.fedora)"],
+    distro = _FEDORA,
+)
+
 # The same DDIs as plain <name>.raw, for a disk that is only ever replaced as a whole.
 image.ddi_preloaded_disk(
     name = "boot-demo-preloaded-unversioned",

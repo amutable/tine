@@ -1054,7 +1054,8 @@ or `/var`, followed by `systemd-{conf,sys}ext refresh` (as `systemd-tmpfiles-set
 after the initial confext/sysext merge). For portable services, call `portablectl attach` as usual.
 
 The target defaults to the disk as `<name>.raw.zst`, and offers `[qcow2]` and `[vmdk]` subtargets.
-It can be booted by `image.vm`.
+A base with `[ami]` gives the disk an `[ami]` too, which registers with the base's parameters but
+with its own name. Each of them publishes itself for `image.artifacts`. It can be booted by `image.vm`.
 
 ### External disks as a base
 
