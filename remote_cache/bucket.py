@@ -10,6 +10,7 @@ a developer machine, and nothing to hand out. A builder writes, which needs an S
 import datetime
 import hashlib
 import hmac
+import http.client
 import logging
 import threading
 import time
@@ -80,9 +81,9 @@ class Reader:
             if error.code == 404:
                 return None
             raise
-        except OSError as error:
-            # Refused, timed out, reset, or unresolvable. urllib wraps some of these in URLError
-            # and lets others through as they are; a caller gets one kind either way.
+        except (OSError, http.client.HTTPException) as error:
+            # Refused, timed out, reset, unresolvable, or not HTTP. urllib wraps some of these in
+            # URLError and lets others through as they are; a caller gets one kind either way.
             with self._lock:
                 self._resting_until = time.monotonic() + self.cooldown
             log.error(
@@ -97,7 +98,10 @@ class Reader:
 
 
 class Writer(Protocol):
-    """Shape of `S3Writer`, test doubles implement it differently."""
+    """Shape of `S3Writer`, test doubles implement it differently.
+
+    A write that fails raises `URLError`, like a read.
+    """
 
     def put(self, key: str, data: bytes) -> None: ...
 
@@ -159,10 +163,21 @@ class S3Writer(Writer):
         del headers["host"]  # urllib sets it from the URL, and refuses to send it twice.
         return urllib.request.Request(f"{self.base}/{key}", data=body, method=method, headers=headers)
 
+    @staticmethod
+    def _send(request: urllib.request.Request) -> None:
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT):
+                pass
+        except urllib.error.URLError:
+            raise
+        except (OSError, http.client.HTTPException) as error:
+            # urllib wraps an error in URLError only while it sends the request. A timeout or a
+            # reset while it waits for the response comes through as it is.
+            raise urllib.error.URLError(error) from None
+
     @override
     def put(self, key: str, data: bytes) -> None:
-        with urllib.request.urlopen(self._signed("PUT", key, data, {}), timeout=TIMEOUT):
-            pass
+        self._send(self._signed("PUT", key, data, {}))
         log.info("PUT s3://%s/%s, %d bytes", self.bucket, key, len(data))
 
     @override
@@ -177,8 +192,7 @@ class S3Writer(Writer):
         # which costs nothing because `put` never set one.
         copy = {"x-amz-copy-source": f"/{self.bucket}/{key}", "x-amz-metadata-directive": "REPLACE"}
         try:
-            with urllib.request.urlopen(self._signed("PUT", key, b"", copy), timeout=TIMEOUT):
-                pass
+            self._send(self._signed("PUT", key, b"", copy))
         except urllib.error.HTTPError as error:
             error.close()
             if error.code == 404:
