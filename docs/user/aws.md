@@ -37,6 +37,10 @@ PK, KEK and db. An instance then enforces Secure Boot from its first boot on and
 `examples/image-secureboot` has such a disk. Without a key, an instance boots in setup mode with Secure
 Boot disabled.
 
+EC2 requires a unique name for each AMI, so a disk that gets imported more than once needs a new
+version for each build. It is recommended to set `version` to `"auto"` or `"auto:<base>"`, see
+[Image versioning](images.md#image-versioning).
+
 ## Logging in
 
 tine never handles AWS credentials. It runs the packaged [AWS CLI](https://aws.amazon.com/de/cli/) in a box,
