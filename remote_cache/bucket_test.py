@@ -3,7 +3,9 @@
 
 """The bucket layer and the pointer framing, without a server or a build."""
 
+import socket
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -62,3 +64,42 @@ class TestReader(unittest.TestCase):
             reader.get("ac/" + "c" * 64)
         time.sleep(0.2)
         self.assertIsNone(reader.get("ac/" + "c" * 64))
+
+
+class TestBadServers(unittest.TestCase):
+    """A server that fails after it took the request, which urllib does not wrap in `URLError` itself."""
+
+    def serve(self, answer: bytes) -> str:
+        """The address of a server that answers every connection with `answer` and hangs up."""
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+
+        def run() -> None:
+            while True:
+                try:
+                    connection, _ = listener.accept()
+                except OSError:
+                    return
+                with connection:
+                    connection.recv(65536)
+                    connection.sendall(answer)
+
+        threading.Thread(target=run, daemon=True).start()
+        host, port = listener.getsockname()
+        return f"{host}:{port}"
+
+    def test_a_write_that_fails_after_the_request_is_a_url_error(self) -> None:
+        """A caller handles one kind of error for every way a write can fail."""
+        for what, answer in {"hung up": b"", "not HTTP": b"garbage\r\n\r\n"}.items():
+            writer = bucket.S3Writer(self.serve(answer), "bucket", "key", "secret", secure=False)
+            with self.subTest(what=what):
+                with self.assertRaises(urllib.error.URLError):
+                    writer.put("ac/" + "a" * 64, b"data")
+                with self.assertRaises(urllib.error.URLError):
+                    writer.refresh("bundle/" + "a" * 64)
+
+    def test_a_read_from_a_server_that_does_not_speak_http_is_a_url_error(self) -> None:
+        """The same for a read, which already wrapped a server that hangs up."""
+        reader = bucket.Reader(f"http://{self.serve(b'garbage\r\n\r\n')}")
+        with self.assertRaises(urllib.error.URLError):
+            reader.get("ac/" + "d" * 64)
