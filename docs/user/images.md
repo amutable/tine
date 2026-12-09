@@ -1036,10 +1036,13 @@ image.ddi_preloaded_disk(
   It needs exactly one ESP partition, with room for the DDIs.
 - `extensions` (list of extension targets): Each must have the `system` scope. A DDI goes to
   `/extensions/<name>.raw.v/<name>_<version>_<arch>.raw` on the ESP, regardless of its classes.
+- `image_id` (string): Same as for `image.disk()`. Defaults to the target name.
 - `portables` (list of portable images and extensions with the `portable` scope): A DDI goes to
   `/portables/<name>.raw.v/<name>_<version>_<arch>.raw` on the ESP.
 - `sysupdate_layout` (bool, default `True`): With `False`, a DDI goes to `/extensions/<name>.raw` or
   `/portables/<name>.raw` instead.
+- `version` (string): Same as for `image.disk()`, including `"auto"` and `"auto:<base>"`, see
+  [Image versioning](#image-versioning).
 - `virtual_size` (size string such as `"20G"`): Same as for `image.disk()`. It defaults to the base's.
 
 The `.raw.v` paths are compatible with `systemd-sysupdate` transfer files and `systemd-vpick` versioning,
@@ -1053,9 +1056,13 @@ portable images in the ESP. Booting/instantiation needs to do that with creating
 or `/var`, followed by `systemd-{conf,sys}ext refresh` (as `systemd-tmpfiles-setup.service` runs
 after the initial confext/sysext merge). For portable services, call `portablectl attach` as usual.
 
-The target defaults to the disk as `<name>.raw.zst`, and offers `[qcow2]` and `[vmdk]` subtargets.
+The target defaults to the disk as `<image_id>.raw.zst`, and offers `[qcow2]` and `[vmdk]` subtargets.
 A base with `[ami]` gives the disk an `[ami]` too, which registers with the base's parameters but
 with its own name. Each of them publishes itself for `image.artifacts`. It can be booted by `image.vm`.
+
+A disk that gets imported as an AMI more than once needs a `version`, see [aws.md](aws.md#the-ami).
+Building on a pinned release, `"auto:<base OS release>"` orders the builds by the base and then by the
+project's commits, e.g. `os-appliance_1.2^14-123456abcdef_x86-64.raw.zst`.
 
 ### External disks as a base
 

@@ -6,12 +6,14 @@
 load("//:specs.bzl", "specs")
 load("//box:defs.bzl", "box")
 load("//distribution:defs.bzl", "distribution")
+load("//platform:architecture.bzl", "architecture")
 load(":ami.bzl", "AMI_IMPORT_ATTR", "declare_ami_from_base")
 load(":compression.bzl", compression_switch = "enabled")
 load(":ddi.bzl", "DISK_FORMATS", "DdiInfo", "DiskConversionInfo", "SIZE_PATTERN", "VIRTUAL_SIZE_FORMATS")
 load(":extension.bzl", "ExtensionInfo", "check_portable", "ddi_image_name", "system_extension")
-load(":image.bzl", "IMAGE_TOOLS_ATTR", "ImageToolsInfo", "spec_path")
+load(":image.bzl", "IMAGE_TOOLS_ATTR", "ImageToolsInfo", "VERSION_PATTERN", "check_name", "spec_path")
 load(":publish.bzl", "PublishedFile", "PublishedInfo")
+load(":version.bzl", "resolve_version")
 
 def _esp_path(directory: str, disk: Artifact, sysupdate_layout: bool) -> str:
     """Where `disk` goes on the ESP below `directory`.
@@ -39,6 +41,16 @@ def _ddi_preloaded_disk_impl(ctx: AnalysisContext) -> list[Provider]:
     # First boot of the base claims the room past its partitions, so the preloaded disk needs as much.
     virtual_size = ctx.attrs.virtual_size or base_info.virtual_size
 
+    # With a version, named as image.disk's outputs, so that every build has names of its own, as EC2
+    # requires for AMIs.
+    image_id = check_name("ddi_preloaded_disk image_id", ctx.attrs.image_id or ctx.label.name)
+    version = ctx.attrs.version
+    if version == None:
+        basename = image_id
+    else:
+        check_name("ddi_preloaded_disk version", version, VERSION_PATTERN)
+        basename = "{}_{}_{}".format(image_id, version, architecture.spelling(ctx.attrs._arch, "systemd"))
+
     sources = []
     for dep in ctx.attrs.extensions:
         system_extension("ddi_preloaded_disk", dep)
@@ -58,7 +70,7 @@ def _ddi_preloaded_disk_impl(ctx: AnalysisContext) -> list[Provider]:
     # imported release, and Buck would hash and cache a raw of it in full.
     disks = {}
     for format in DISK_FORMATS:
-        out = ctx.actions.declare_output("{}.{}".format(ctx.label.name, format))
+        out = ctx.actions.declare_output("{}.{}".format(basename, format))
         ctx.actions.run(
             cmd_args(
                 box.run(box = ctx.attrs._box[box.Info], exe = ctx.attrs._tools[ImageToolsInfo].preload),
@@ -84,7 +96,8 @@ def _ddi_preloaded_disk_impl(ctx: AnalysisContext) -> list[Provider]:
     published = {
         format: PublishedInfo(
             artifacts = {out.basename: PublishedFile(artifact = out, kind = "disk", subkind = format)},
-            image = ctx.label.name,
+            image = basename,
+            version = version,
         )
         for format, out in disks.items()
     }
@@ -96,9 +109,10 @@ def _ddi_preloaded_disk_impl(ctx: AnalysisContext) -> list[Provider]:
         sub_targets["ami"] = declare_ami_from_base(
             ctx.actions,
             base_parameters = base_ami[DefaultInfo].default_outputs[0],
-            basename = ctx.label.name,
+            basename = basename,
             disk = disks["raw.zst"],
             importer = ctx.attrs._ami_import[RunInfo],
+            version = version,
             virtual_size = ctx.attrs.virtual_size,
         )
     return [
@@ -117,6 +131,7 @@ _ddi_preloaded_disk = rule(
             default = [],
             doc = "system extensions, put on the ESP below /extensions",
         ),
+        "image_id": attrs.option(attrs.string(), default = None, doc = "the image name in the output names; the target name by default"),
         "portables": attrs.list(
             attrs.dep(providers = [DdiInfo]),
             default = [],
@@ -126,11 +141,17 @@ _ddi_preloaded_disk = rule(
             default = True,
             doc = "whether the DDIs go to the ESP in the layout of systemd-sysupdate, or as plain <name>.raw",
         ),
+        "version": attrs.option(
+            attrs.string(),
+            default = None,
+            doc = 'the version in the output names <image_id>_<version>_<arch>, which are just <image_id> without one; the macro resolves "auto"',
+        ),
         "virtual_size": attrs.option(
             attrs.string(),
             default = None,
             doc = "size of the disk a qcow2 or vmdk describes, and of the AMI's root volume, e.g. \"20G\", instead of the base's",
         ),
+        "_arch": attrs.string(default = architecture.configured()),
         # The tools box of the release has the tools that read the partition table, write the FAT and
         # convert the disk.
         "_box": distribution.TOOLS_BOX_ATTR,
@@ -142,14 +163,24 @@ _ddi_preloaded_disk = rule(
 
 def ddi_preloaded_disk(
     name: str,
+    image_id: str | None = None,
+    version: str | Select | None = None,
     distro: str | None = None,
     visibility: list[str] | None = None,
     target_compatible_with: list[str] | Select | None = None,
     **kwargs,
 ) -> None:
-    """Declare one, compatible with the distributions its package serves."""
+    """Declare one, compatible with the distributions its package serves.
+
+    `version` accepts `"auto"` and `"auto:<base>"`, as image.disk's does.
+    """
     _ddi_preloaded_disk(
-        name = name, compression_enabled = compression_switch(), **(distribution.distributed(name, distro, visibility, target_compatible_with) | kwargs)
+        name = name,
+        compression_enabled = compression_switch(),
+        image_id = image_id,
+        # The disk writes no partitions, so it passes no labels, as an extension does.
+        version = resolve_version("ddi_preloaded_disk {}".format(name), version, image_id = image_id or name),
+        **(distribution.distributed(name, distro, visibility, target_compatible_with) | kwargs),
     )
 
 def _imported_disk_impl(ctx: AnalysisContext) -> list[Provider]:

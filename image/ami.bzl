@@ -95,6 +95,7 @@ def declare_ami_from_base(
     basename: str,
     disk: Artifact,
     importer: RunInfo,
+    version: str | None,
     virtual_size: str | None,
 ) -> list[Provider]:
     """Declare the AMI RegisterImage parameters of a disk built on another, for its `[ami]` subtarget.
@@ -112,7 +113,7 @@ def declare_ami_from_base(
             volume_size = _gib(virtual_size) if virtual_size != None else None,
         ),
     )
-    return _ami_providers(basename = basename, disk = disk, importer = importer, parameters = parameters, version = None)
+    return _ami_providers(basename = basename, disk = disk, importer = importer, parameters = parameters, version = version)
 
 def _from_base_impl(
     actions: AnalysisActions,

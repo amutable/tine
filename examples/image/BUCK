@@ -542,8 +542,12 @@ image.imported_disk(
     virtual_size = "2G",
 )
 
+# Versioned, as a project that imports each build as an AMI needs; a real one would rather declare
+# "auto:<release of the base>". The "^" covers the AMI name's replacement.
 image.ddi_preloaded_disk(
     name = "boot-demo-imported-preloaded",
+    image_id = "boot-demo-appliance",
+    version = "1.0^2",
     base = ":boot-demo-imported",
     extensions = _PRELOADED_EXTENSIONS,
     portables = _PRELOADED_PORTABLES,
@@ -612,7 +616,7 @@ assert {k: v for k, v in preloaded.items() if k not in names} == {k: v for k, v 
 )
 
 # Preloading the imported raw.zst writes the same disk as preloading boot-demo itself, and registers it
-# with the same AMI parameters, under its own name.
+# with the same AMI parameters. preloaded-release-test checks its name.
 box.sh_test(
     name = "imported-disk-test",
     labels = ["image"],
@@ -624,7 +628,6 @@ disk, imported_disk, ami, imported_ami = sys.argv[1:]
 digests = [hashlib.file_digest(open(path, "rb"), "sha256").hexdigest() for path in (disk, imported_disk)]
 assert digests[0] == digests[1], digests
 ami, imported_ami = json.load(open(ami)), json.load(open(imported_ami))
-assert imported_ami["Name"] == "boot-demo-imported-preloaded", imported_ami
 names = ("Name", "Description")
 assert {k: v for k, v in ami.items() if k not in names} == {k: v for k, v in imported_ami.items() if k not in names}
 ' "$@"
@@ -653,12 +656,14 @@ python3 -c '
 import json, pathlib, sys
 release = pathlib.Path(sys.argv[1])
 description = json.loads(next(release.glob("artifacts_*.json")).read_text())
-image = "boot-demo-imported-preloaded"
+image = "boot-demo-appliance_1.0^2_" + description["arch"]
 expected = {
-    image + ".ami.json": {"image": image, "kind": "ami"},
-    image + ".raw.zst": {"image": image, "kind": "disk", "subkind": "raw.zst"},
+    image + ".ami.json": {"image": image, "kind": "ami", "version": "1.0^2"},
+    image + ".raw.zst": {"image": image, "kind": "disk", "subkind": "raw.zst", "version": "1.0^2"},
 }
 assert description["files"] == expected, description
+ami = json.loads((release / (image + ".ami.json")).read_text())
+assert ami["Name"] == "boot-demo-appliance_1.0-2_" + description["arch"], ami
 ' "$@"
 """,
     args = ["$(location :preloaded-release.fedora)"],
