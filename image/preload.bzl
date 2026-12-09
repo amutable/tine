@@ -13,17 +13,17 @@ load(":extension.bzl", "ExtensionInfo", "check_portable", "ddi_image_name", "sys
 load(":image.bzl", "IMAGE_TOOLS_ATTR", "ImageToolsInfo", "spec_path")
 load(":publish.bzl", "PublishedFile", "PublishedInfo")
 
-def _esp_path(directory: str, disk: Artifact, versioned: bool) -> str:
+def _esp_path(directory: str, disk: Artifact, sysupdate_layout: bool) -> str:
     """Where `disk` goes on the ESP below `directory`.
 
-    With `versioned=True` it uses the systemd-sysupdate layout. vpick reads the version and
+    With `sysupdate_layout=True` it uses the systemd-sysupdate layout. vpick reads the version and
     architecture from what sits between the image name and ".raw", so drop the DDI's class suffix.
     The directory gives systemd the image name.
 
-    Unversioned, it is <name>.raw, from which systemd takes the image name.
+    Otherwise, it is <name>.raw, from which systemd takes the image name.
     """
     name = ddi_image_name(disk)
-    if not versioned:
+    if not sysupdate_layout:
         return "/{}/{}.raw".format(directory, name)
     stem = disk.basename.removesuffix(".raw").removesuffix(".sysext").removesuffix(".confext")
     return "/{}/{}.raw.v/{}.raw".format(directory, name, stem)
@@ -48,7 +48,7 @@ def _ddi_preloaded_disk_impl(ctx: AnalysisContext) -> list[Provider]:
         sources.append(("portables", dep[DdiInfo].disk))
     files = {}
     for directory, disk in sources:
-        path = _esp_path(directory, disk, ctx.attrs.versioned)
+        path = _esp_path(directory, disk, ctx.attrs.sysupdate_layout)
         if path in files:
             fail("ddi_preloaded_disk: two DDIs go to {}".format(path))
         files[path] = disk
@@ -122,7 +122,7 @@ _ddi_preloaded_disk = rule(
             default = [],
             doc = "portable service images and their extensions, put on the ESP below /portables",
         ),
-        "versioned": attrs.bool(
+        "sysupdate_layout": attrs.bool(
             default = True,
             doc = "whether the DDIs go to the ESP in the layout of systemd-sysupdate, or as plain <name>.raw",
         ),
