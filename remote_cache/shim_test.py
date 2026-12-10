@@ -1079,6 +1079,18 @@ class SlowWriter:
         with self.guard:
             return key in self.held
 
+    def create(self, key: str, data: bytes) -> bool:
+        with self.guard:
+            if key in self.held:
+                return False
+            self.puts.append(key)
+            self.held[key] = data
+        return True
+
+    def exists(self, key: str) -> bool:
+        with self.guard:
+            return key in self.held
+
     def describe(self) -> str:
         return "slow"
 

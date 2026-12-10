@@ -59,6 +59,9 @@ class Served:
         self.broken: set[str] = set()
         # A key in here is answered only once its event is set, so a test can overlap requests.
         self.held: dict[str, threading.Event] = {}
+        # `create()` holds the lock while it checks for the key and writes the object. The check and the
+        # write then happen in one step, as in S3.
+        self.creating = threading.Lock()
         bound = {"counts": self.counts, "agents": self.agents, "broken": self.broken, "held": self.held}
         handler = functools.partial(type("Bound", (Handler,), bound), directory=str(root))
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -86,6 +89,18 @@ class Served:
         except FileNotFoundError:
             return False
         return True
+
+    def create(self, key: str, data: bytes) -> bool:
+        path = self.root / key
+        with self.creating:
+            if path.is_file():
+                return False
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_atomically(path, data)
+        return True
+
+    def exists(self, key: str) -> bool:
+        return (self.root / key).is_file()
 
     def describe(self) -> str:
         return str(self.root)

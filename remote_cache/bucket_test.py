@@ -97,6 +97,10 @@ class TestBadServers(unittest.TestCase):
                     writer.put("ac/" + "a" * 64, b"data")
                 with self.assertRaises(urllib.error.URLError):
                     writer.refresh("bundle/" + "a" * 64)
+                with self.assertRaises(urllib.error.URLError):
+                    writer.exists("asset/" + "a" * 64)
+                with self.assertRaises(urllib.error.URLError):
+                    writer.create("asset/" + "a" * 64, b"data")
 
     def test_a_read_from_a_server_that_does_not_speak_http_is_a_url_error(self) -> None:
         """The same for a read, which already wrapped a server that hangs up."""

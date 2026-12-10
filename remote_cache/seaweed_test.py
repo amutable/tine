@@ -59,3 +59,17 @@ class TestSeaweedInterop(unittest.TestCase):
         self.writer.put(key, b"shared")
         self.assertTrue(self.writer.refresh(key))
         self.assertEqual(self.reader.get(key), b"shared")
+
+    def test_create_writes_only_an_absent_key(self) -> None:
+        # A create of an absent key writes it. A second create of the same key must leave the first
+        # object in place and return False.
+        key = "asset/" + "d" * 64
+        self.assertTrue(self.writer.create(key, b"first"))
+        self.assertFalse(self.writer.create(key, b"second"))
+        self.assertEqual(self.reader.get(key), b"first")
+
+    def test_exists_tells_present_from_absent(self) -> None:
+        key = "asset/" + "f" * 64
+        self.assertFalse(self.writer.exists(key))
+        self.writer.put(key, b"a download")
+        self.assertTrue(self.writer.exists(key))
