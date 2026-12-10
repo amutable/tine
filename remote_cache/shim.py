@@ -193,26 +193,10 @@ class Local:
 
     def fetch_bundle(self, name: str) -> dict[str, bytes] | None:
         """A bundle's members by hash, or None with the reason logged and counted."""
-        assert self.bucket is not None
         started = time.monotonic()
-        try:
-            # Bounded by the store: a bundle that would not fit could not be kept anyway, and the
-            # operator, not the builder, decides how large the object under this name is.
-            packed = self.bucket.reader.get(f"bundle/{name}", self.store.max_bytes)
-        except urllib.error.URLError as error:
-            log.error("bundle %s cannot be read: %s", name[:12], error)
-            self.counts.add("bucket errors")
-            return None
-        except ValueError as error:
-            # A builder with a larger store published a bundle this one could not hold. Nothing is
-            # wrong with it, so it is not refused and re-uploaded; it is simply a miss here, and
-            # counted apart because a store sized too small for the build shows up as nothing else.
-            log.error("bundle %s is not read: %s", name[:12], error)
-            self.counts.add("bundles too large")
-            return None
-        if packed is None:
-            log.info("bundle %s is gone from the bucket", name[:12])
-            self.counts.add("bundles gone")
+        if (
+            packed := self.get(f"bundle/{name}", f"bundle {name[:12]}", "bundles gone", "bundles too large")
+        ) is None:
             return None
         downloaded = time.monotonic()
         try:
@@ -229,6 +213,29 @@ class Local:
             time.monotonic() - downloaded,
         )
         return members
+
+    def get(self, key: str, shown: str, missing: str, too_large: str) -> bytes | None:
+        """The object `key` from the bucket, or None with the reason logged as `shown` and counted."""
+        assert self.bucket is not None
+        try:
+            # Bounded by the store: an object that would not fit could not be kept anyway, and the
+            # operator, not the builder, decides how large the object under this name is.
+            data = self.bucket.reader.get(key, self.store.max_bytes)
+        except urllib.error.URLError as error:
+            log.error("%s cannot be read: %s", shown, error)
+            self.counts.add("bucket errors")
+            return None
+        except ValueError as error:
+            # A builder with a larger store published an object this one could not hold. Nothing is
+            # wrong with it, so it is not refused and re-uploaded; it is simply a miss here, and
+            # counted apart because a store sized too small for the build shows up as nothing else.
+            log.error("%s is not read: %s", shown, error)
+            self.counts.add(too_large)
+            return None
+        if data is None:
+            log.info("%s is not in the bucket", shown)
+            self.counts.add(missing)
+        return data
 
     def refuse(self, name: str) -> None:
         """This bundle is not what its name says. Remembered, so a publisher writes it again."""
