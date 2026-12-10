@@ -3024,6 +3024,31 @@ class TestInitBootstrap(RepositoryTestCase):
             self.init()
         self.assertFalse((self.into / tine.COMMAND).exists())
 
+    def test_subdir_keeps_the_configuration_in_tine(self) -> None:
+        # `--subdir` writes tine.toml, tine.lock.json and bin/tine into tine/, and the checkout goes
+        # into tine/tine/. Check where init writes each file, and that the project root contains
+        # only .buckconfig and .gitignore.
+        self.init("--subdir")
+        config = self.into / tine.CONFIG_DIR
+        self.assertEqual((config / tine.COMMAND).read_text(), "#!/bin/true\n")
+        self.assertEqual(json.loads((config / tine.PINS).read_text())["tine"]["commit"], self.head)
+        self.assertEqual(tine.config_path(self.into), config / tine.CONFIG)
+        self.assertEqual(tine.read_project_buckconfig(self.into)["cells"]["tine"], "tine/tine")
+        self.assertIn("/tine/tine/", (self.into / ".gitignore").read_text().splitlines())
+        self.assertEqual(
+            sorted(path.name for path in self.into.iterdir()), [".buckconfig", ".gitignore", "tine"]
+        )
+
+    def test_subdir_refuses_a_configuration_at_the_root(self) -> None:
+        # A tine.toml at the root configures the project. A tine.toml in tine/ would configure the
+        # same project a second time, so `--subdir` fails. `--subdir` also needs `--bootstrap`.
+        (self.into / tine.CONFIG).write_text("")
+        with self.assertRaisesRegex(SystemExit, "can't move tine.toml to tine/"):
+            self.init("--subdir")
+        self.assertFalse((self.into / tine.CONFIG_DIR).exists())
+        with self.assertRaisesRegex(SystemExit, "only applies to --bootstrap"):
+            tine.init_command(self.into, ["--subdir"])
+
     def test_a_project_that_keeps_its_configuration_in_tine(self) -> None:
         # A project can keep tine.toml in its tine/ directory, with its own script as tine/bin/tine
         # and the checkout in tine/tine/. Check that `init --bootstrap` replaces tine/bin/tine and pins

@@ -137,9 +137,9 @@ it there to update `bin/tine` without moving the pin:
 bin/tine init --bootstrap
 ```
 
-In a project that keeps `tine.toml` in `tine/`, `init --bootstrap` writes `tine/tine.lock.json` and
-`tine/bin/tine`, and `tine/bin/tine` clones the pin into `tine/tine/`. Run `tine/bin/tine` wherever this
-section says `bin/tine`.
+To keep tine's files out of the project root, pass `--subdir`. `init --bootstrap --subdir` writes
+`tine/tine.toml`, `tine/tine.lock.json` and `tine/bin/tine`, and `tine/bin/tine` clones the pin into
+`tine/tine/`. Run `tine/bin/tine` wherever this section says `bin/tine`.
 
 To switch a project that pins tine with a submodule at `tine/`, run `init --bootstrap` from the
 submodule, which pins the submodule's commit. Then remove the submodule, and the next run of `bin/tine`

@@ -1759,9 +1759,17 @@ def init_command(directory: Path, arguments: list[str]) -> None:
         f" {COMMAND} clones the pinned commit into {CELL}/ beside it and keeps it there; in a project"
         f" that has a .buckconfig, write only {COMMAND}, and the pin if {PINS} has none",
     )
+    parser.add_argument(
+        "--subdir",
+        action="store_true",
+        help=f"with --bootstrap, keep {CONFIG}, {PINS} and {COMMAND} in {CONFIG_DIR}/ rather than in the"
+        f" project root, and clone the pinned commit into {CONFIG_DIR}/{CELL}/",
+    )
     args = parser.parse_args(arguments)
     if args.bootstrap and args.cell:
         fail(f"--bootstrap clones the cell to {CELL}/ next to {CONFIG}, so it takes no <path>")
+    if args.subdir and not args.bootstrap:
+        fail("--subdir only applies to --bootstrap")
     initialized = (directory / ".buckconfig").exists()
     if initialized and not args.bootstrap:
         fail(f"{directory / '.buckconfig'} already exists")
@@ -1776,6 +1784,12 @@ def init_command(directory: Path, arguments: list[str]) -> None:
             fail(f"{directory} is in the project {outer}, so it cannot be a project of its own")
 
     settings = config_path(directory)
+    if args.subdir and settings != directory / CONFIG_DIR / CONFIG:
+        if (directory / CONFIG_DIR / ".git").exists():
+            fail(f"{directory / CONFIG_DIR} is a git checkout, so the project can't keep {CONFIG} in it")
+        if settings.exists():
+            fail(f"{settings} configures the project, so --subdir can't move {CONFIG} to {CONFIG_DIR}/")
+        settings = directory / CONFIG_DIR / CONFIG
 
     # Against the project rather than the working directory, which differ where a path was passed.
     if args.bootstrap:
@@ -1818,6 +1832,7 @@ def init_command(directory: Path, arguments: list[str]) -> None:
             tomllib.loads(content)
         except tomllib.TOMLDecodeError as error:
             fail(f"cannot add [{BUCKCONFIG}.cells] to {settings}: {error}")
+        settings.parent.mkdir(exist_ok=True)
         write_if_changed(settings, content)
         print(f"tine: wrote {settings.relative_to(directory)}", file=sys.stderr)
         overrides["cells"] = {"root": ".", CELL: str(path)}
