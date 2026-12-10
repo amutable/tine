@@ -104,6 +104,53 @@ defaults. Each ordinary `tine buck` command regenerates that file from the selec
 a mounted override. Put persistent project settings in `[buckconfig.*]` tables in `tine.toml`; direct
 edits to the generated `.buckconfig` are overwritten.
 
+### Pinning tine without a submodule
+
+`init --bootstrap` pins the commit of the tine checkout it runs from in the project's `tine.lock.json`,
+and writes a `bin/tine` that the project commits. Run it in the project directory, from a checkout of tine
+outside the project. Its commit must be on the default branch of its origin, because other clones of the
+project fetch the commit from there. An SSH origin is pinned as its https URL:
+
+```sh
+~/src/tine/bin/tine init --bootstrap   # also write tine.lock.json and bin/tine
+bin/tine buck build //packages/...
+```
+
+The first run of `bin/tine` clones the pinned commit into `tine/`. `init --bootstrap` lists `/tine/` in the
+`.gitignore` that it writes, and asks you to add it to a `.gitignore` that exists. `tine bump --tool tine`
+moves the pin to the newest commit of the branch it follows, and so does `tine bump --all`.
+
+Every run of `bin/tine` moves the checkout to the pinned commit, as long as the checkout is still at the
+commit that `bin/tine` checked out last. A checkout on a branch, with commits of your own or with
+uncommitted changes stays as it is, and each run of `bin/tine` warns that it is not at the pinned commit.
+Move it to the commit that the warning names, and `bin/tine` moves it to later pins again:
+
+```sh
+git -C tine fetch
+git -C tine checkout --detach 3f2a9c81d0e4
+```
+
+In a project that already has a `.buckconfig`, `init --bootstrap` writes only `bin/tine` and the pin. Run
+it there to update `bin/tine` without moving the pin:
+
+```sh
+bin/tine init --bootstrap
+```
+
+In a project that keeps `tine.toml` in `tine/`, `init --bootstrap` writes `tine/tine.lock.json` and
+`tine/bin/tine`, and `tine/bin/tine` clones the pin into `tine/tine/`. Run `tine/bin/tine` wherever this
+section says `bin/tine`.
+
+To switch a project that pins tine with a submodule at `tine/`, run `init --bootstrap` from the
+submodule, which pins the submodule's commit. Then remove the submodule, and the next run of `bin/tine`
+clones the pin into `tine/`:
+
+```sh
+tine/bin/tine init --bootstrap
+git rm tine
+echo /tine/ >> .gitignore
+```
+
 ### Configuration
 
 Keep `tine.toml` and the generated `.buckconfig` committed in the consuming project. The latter is a
@@ -113,11 +160,11 @@ would leave a fresh clone unable to run `tine buck` without recreating that file
 Use `tine.local.toml` or `.buckconfig.local` for machine-local overrides, and keep both untracked. tine
 updates only its generated block in `.buckconfig.local`, preserving text outside that block.
 
-To keep the project root clean, move `tine.toml` to a `tine/` directory in the project root. tine then
-reads `tine.local.toml` from `tine/` as well. Paths in `tine.toml` stay relative to the project root. tine
-fails if the project has a `tine.toml` in its root and another one in `tine/`. Put the tine checkout in a
-subdirectory such as `tine/tine` in this layout. When `tine/` is the tine checkout itself, tine ignores
-the `tine.toml` in it.
+To keep the project root clean, move `tine.toml` to a `tine/` directory in the project root. tine then reads
+`tine.local.toml` from `tine/` as well, and `tine bump` updates `tine/tine.lock.json`. Paths in `tine.toml`
+stay relative to the project root. tine fails if the project has a `tine.toml` in its root and another one in
+`tine/`. Put the tine checkout in a subdirectory such as `tine/tine` in this layout. When `tine/` is the tine
+checkout itself, tine ignores the `tine.toml` in it.
 
 Image versions can be derived from the project's Git history; see
 [images.md](docs/user/images.md#image-versioning).
@@ -126,8 +173,9 @@ Image versions can be derived from the project's Git history; see
 
 The entry point is [`bin/tine`](bin/tine). For Buck commands and completion, an existing `tine` on `PATH`
 automatically hands over to the configured tine cell's `bin/tine`, even without a mount. There is no need
-to change `PATH` when selecting another checkout. Move to a newer tine with `git submodule update` or the
-equivalent change in your pinned `git clone`.
+to change `PATH` when selecting another checkout. Move to a newer tine with `git submodule update`, with
+`tine bump --tool tine` in a project that `init --bootstrap` set up, or with the equivalent change in your
+own `git clone`.
 
 Buck reads the checkout in place, so a branch or an uncommitted edit is active immediately.
 
@@ -139,6 +187,7 @@ tine box                 # run the project's root box target
 tine mount <verb>        # manage external directories mounted over project paths
 tine cache-status        # report on the shim serving the shared build cache
 tine init [<path>]       # write the configuration a project needs, for the checkout this command is in
+tine init --bootstrap    # the same, for a clone of the pinned commit that bin/tine creates
 tine bump <arguments>    # update the pins in the project's tine.lock.json
 tine completion <shell>  # print the completion script for bash, fish or zsh
 ```

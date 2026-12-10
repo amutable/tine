@@ -12,8 +12,9 @@ checks the download against both. `bump` updates the pins to the newest upstream
 
 ## Declaring a download
 
-Add an entry for the download to `tine.lock.json` at the root of the project. The `ruff` entry in tine's
-own [`tine.lock.json`](../../tine.lock.json) pins a GitHub release.
+Add an entry for the download to `tine.lock.json` at the root of the project, or to `tine/tine.lock.json`
+when `tine.toml` is in `tine/`. A `BUCK` file loads `tine/tine.lock.json` as `//tine:tine.lock.json`. The
+`ruff` entry in tine's own [`tine.lock.json`](../../tine.lock.json) pins a GitHub release.
 
 Then load the entry in a `BUCK` file and declare the download. A file is the target's output, named
 `name`:

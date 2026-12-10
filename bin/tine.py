@@ -20,7 +20,7 @@ from pathlib import Path, PurePosixPath
 from typing import cast
 
 import cache_shim
-from util import buck2_argv, cache_home, fail, object_table, resolved, write_if_changed
+from util import atomic_write_text, buck2_argv, cache_home, fail, object_table, resolved, write_if_changed
 
 import isolation
 
@@ -69,6 +69,7 @@ TAG_PREFIX_PATTERN = re.compile(r"[a-zA-Z0-9_-]+")
 VCS_IGNORES = ("**/.git", "**/.jj", "**/.hg", "**/.svn")
 
 PINS = "tine.lock.json"
+BOOTSTRAP_SOURCE = "bin/bootstrap.py"
 
 # Buck-visible version fields need a plain section which `audit config` can address. `[buck2]` is
 # Buck2's own, while tine's Buck pin overrides live in the separate TOML configuration.
@@ -1667,6 +1668,74 @@ def update_git_excludes(directory: Path, entries: str) -> None:
     print(f"tine: excluded {', '.join(missing)} in {path}", file=sys.stderr)
 
 
+def origin_pin(checkout: Path) -> dict[str, str]:
+    """Return a pin of the commit a checkout is on, with the URL and default branch of its origin."""
+    import urllib.parse
+
+    try:
+        head = _git("symbolic-ref", "--short", "refs/remotes/origin/HEAD", directory=checkout)
+    except SystemExit:
+        head = "origin/main"
+    # Other clones of the project fetch the pinned commit from the origin, so the origin must have it.
+    try:
+        _git("merge-base", "--is-ancestor", "HEAD", f"refs/remotes/{head}", directory=checkout)
+    except SystemExit:
+        fail(f"{checkout} is on a commit that {head} does not have, so a project cannot pin it")
+    # `git remote get-url` would apply the `insteadOf` rewrites of this machine, which other machines
+    # do not have.
+    origin = _git("config", "--get", "remote.origin.url", directory=checkout)
+    # Every clone of the project and every CI runner clones the pin, and they have no SSH key for it.
+    # The scp-like form of an SSH URL, `git@host:path`, has no scheme.
+    if match := re.fullmatch(r"(?:[^@/]+@)?([^:/]+):(?!//)(.+)", origin):
+        url = urllib.parse.urlsplit(f"ssh://{match[1]}/{match[2].lstrip('/')}")
+    else:
+        url = urllib.parse.urlsplit(origin)
+    if url.scheme in ("ssh", "git+ssh") and url.hostname:
+        url = url._replace(scheme="https", netloc=url.hostname)
+    elif url.scheme in ("http", "https"):
+        # Remove the user name and token of this machine's URL from the pin.
+        url = url._replace(netloc=url.netloc.rpartition("@")[2])
+    else:
+        fail(
+            f"other clones of the project cannot fetch the origin of {checkout}, {origin};"
+            " set it to an https URL"
+        )
+    return {
+        "repository": url.geturl(),
+        # `git ls-remote main` in `tine bump` also lists a branch such as `feature/main`.
+        "ref": f"refs/heads/{head.removeprefix('origin/')}",
+        "commit": _git("rev-parse", "HEAD", directory=checkout),
+    }
+
+
+def write_bootstrap(directory: Path, source: Path) -> None:
+    """Write `bin/tine` into the project, and pin tine in `tine.lock.json` if it is not pinned yet."""
+    import json
+
+    pins = directory / PINS
+    data: dict[str, object] = {}
+    if pins.is_file():
+        try:
+            data = object_table(json.loads(pins.read_text(encoding="utf-8")), str(pins))
+        except (OSError, ValueError) as error:
+            fail(f"cannot read {pins}: {error}")
+    if CELL not in data:
+        data[CELL] = origin_pin(source)
+        write_if_changed(pins, json.dumps(data, indent=2) + "\n")
+        print(f"tine: pinned {CELL} in {PINS}", file=sys.stderr)
+
+    script = directory / COMMAND
+    try:
+        content = (source / BOOTSTRAP_SOURCE).read_text(encoding="utf-8")
+        # `write_if_changed()` writes through a symlink. A `bin/tine` that links to the `bin/tine` of
+        # a checkout would make it overwrite the command of that checkout.
+        atomic_write_text(script, content)
+        script.chmod(0o755)
+    except OSError as error:
+        fail(f"cannot write {script}: {error}")
+    print(f"tine: wrote {COMMAND}", file=sys.stderr)
+
+
 def init_command(directory: Path, arguments: list[str]) -> None:
     """Write the configuration a project needs to build against a checkout of this cell.
 
@@ -1683,27 +1752,64 @@ def init_command(directory: Path, arguments: list[str]) -> None:
         help="a checkout of this cell in the project, a submodule of it or any other directory"
         " (default: the checkout this command is part of)",
     )
+    parser.add_argument(
+        "--bootstrap",
+        action="store_true",
+        help=f"pin this checkout in {PINS} and write {COMMAND}, next to the project's {CONFIG};"
+        f" {COMMAND} clones the pinned commit into {CELL}/ beside it and keeps it there; in a project"
+        f" that has a .buckconfig, write only {COMMAND}, and the pin if {PINS} has none",
+    )
     args = parser.parse_args(arguments)
-    if (directory / ".buckconfig").exists():
+    if args.bootstrap and args.cell:
+        fail(f"--bootstrap clones the cell to {CELL}/ next to {CONFIG}, so it takes no <path>")
+    initialized = (directory / ".buckconfig").exists()
+    if initialized and not args.bootstrap:
         fail(f"{directory / '.buckconfig'} already exists")
+    if args.bootstrap:
+        # Buck takes the furthest `.buckconfig` as the project root, so a project inside another
+        # project would never be built on its own.
+        try:
+            outer = project_root(directory.absolute().parent)
+        except SystemExit:
+            outer = None
+        if outer is not None:
+            fail(f"{directory} is in the project {outer}, so it cannot be a project of its own")
+
+    settings = config_path(directory)
 
     # Against the project rather than the working directory, which differ where a path was passed.
-    checkout = (directory / Path(args.cell).expanduser()).absolute() if args.cell else wrapper_cell_root()
+    if args.bootstrap:
+        checkout = settings.parent.absolute() / CELL
+    elif args.cell:
+        checkout = (directory / Path(args.cell).expanduser()).absolute()
+    else:
+        checkout = wrapper_cell_root()
+    # With `--bootstrap`, `checkout` does not exist until `bin/tine` first runs. Read the files of
+    # the cell from the checkout this command runs from.
+    source = wrapper_cell_root() if args.bootstrap else checkout
     try:
         path = checkout.relative_to(directory.absolute())
     except ValueError:
         fail(f"{checkout} is not in {directory}, so it cannot be a cell of this project")
-    if not (checkout / PINS).is_file():
-        fail(f"{checkout} is no checkout of the {CELL} cell: it has no {PINS}")
+    if not (source / PINS).is_file():
+        fail(f"{source} is no checkout of the {CELL} cell: it has no {PINS}")
     if not buckconfig_value_round_trips(str(path)):
         fail(f"{path} cannot be written to .buckconfig as it stands")
 
-    settings = config_path(directory)
     overrides = buckconfig_overrides(project_settings(directory), settings)
-    if "cells" in overrides:
-        if overrides["cells"].get(CELL) != str(path):
+    if initialized or "cells" in overrides:
+        if overrides.get("cells", {}).get(CELL) != str(path):
             fail(f"[{BUCKCONFIG}.cells] in {settings} must set {CELL} to {str(path)!r}")
-    else:
+    if initialized:
+        # A project that already builds against tine switches to `bin/tine`, or updates it. The
+        # rest of its configuration stays as it is.
+        write_bootstrap(settings.parent, source)
+        gitignore = directory / ".gitignore"
+        if f"/{path}/" not in (read_lines(gitignore) if gitignore.is_file() else []):
+            update_git_excludes(directory, f"/{path}/\n")
+            print(f"tine: add /{path}/ to .gitignore to ignore the checkout everywhere", file=sys.stderr)
+        return
+    if "cells" not in overrides:
         content = "\n".join(read_lines(settings)) + "\n\n" if settings.exists() else ""
         content += (
             f'[{BUCKCONFIG}.cells]\nroot = "."\n{CELL} = {json.dumps(str(path), ensure_ascii=False)}\n'
@@ -1718,19 +1824,28 @@ def init_command(directory: Path, arguments: list[str]) -> None:
 
     # `.buckconfig` last: it is what a second run refuses to overwrite, so nothing that can fail
     # should come after it.
+    if args.bootstrap:
+        write_bootstrap(settings.parent, source)
+    ignored = GITIGNORE + (f"/{path}/\n" if args.bootstrap else "")
     if (directory / ".gitignore").exists():
         print("tine: .gitignore exists, left alone", file=sys.stderr)
-        update_git_excludes(directory, GITIGNORE)
+        update_git_excludes(directory, ignored)
+        if args.bootstrap:
+            # `.git/info/exclude` is not committed. The checkout, and a clone that a killed first run
+            # of `bin/tine` leaves in `.buck`, would show up as untracked in every other clone of the
+            # project.
+            print(
+                f"tine: add /{path}/ and /{HOME}/ to .gitignore to ignore the checkout everywhere",
+                file=sys.stderr,
+            )
     else:
         # Cargo writes its build output to `target/`, and Buck would read that output as a source. Write
         # `target/` only into the `.gitignore` that the project commits. In `.git/info/exclude`, nobody
         # else sees the pattern, and Buck would ignore new files in a source directory named `target`
         # without anyone knowing why.
-        write_if_changed(directory / ".gitignore", GITIGNORE + "target/\n")
+        write_if_changed(directory / ".gitignore", ignored + "target/\n")
         print("tine: wrote .gitignore", file=sys.stderr)
-    write_if_changed(
-        directory / ".buckconfig", render_project_buckconfig(checkout / ".buckconfig", overrides)
-    )
+    write_if_changed(directory / ".buckconfig", render_project_buckconfig(source / ".buckconfig", overrides))
     print("tine: wrote .buckconfig", file=sys.stderr)
 
 
@@ -2082,7 +2197,7 @@ def bump_command(root: Path, arguments: list[str]) -> None:
     ty_config = next(
         (root / name for name in ("ty.toml", "pyproject.toml") if (root / name).is_file()), None
     )
-    bump.main(root / PINS, ty_config, arguments)
+    bump.main(config_path(root).parent / PINS, ty_config, arguments)
 
 
 def usage(configured: dict[str, ProjectCommand]) -> str:
