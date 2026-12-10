@@ -22,6 +22,7 @@ def box_run(
     name: str | None = None,
     ro_binds: dict[str, str] = {},
     setenv: dict[str, typing.Any] = {},
+    pass_env: list[str] = [],
 ) -> RunInfo:
     """Enter a box, optionally running a command or interactive relaxed leaf.
 
@@ -30,6 +31,11 @@ def box_run(
     state; setenv adds to the sandbox's otherwise fixed environment, each value a string or an
     argument such as an artifact's path. Both are for non-hermetic actions such as signing against
     an externally held key, never for build inputs.
+
+    pass_env names variables that the sandbox copies from Buck's environment when they are set. Only
+    the name is on the command line, so the value does not change the action digest. A value must
+    not change what the action produces either: it is for the address of a cache, never for a build
+    input.
     """
     run = cmd_args(box.sandbox[RunInfo])
     for layer in box.layers:
@@ -54,6 +60,8 @@ def box_run(
         run.add("--ro-bind", "{}:{}".format(source, destination))
     for variable in sorted(setenv):
         run.add("--setenv", cmd_args(variable, setenv[variable], delimiter = "="))
+    for variable in sorted(pass_env):
+        run.add("--pass-env", variable)
     run.add("--")
     if isinstance(exe, Dependency):
         info = exe[DefaultInfo]

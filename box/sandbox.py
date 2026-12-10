@@ -74,6 +74,8 @@ usage: sandbox --tools TOOLS [OPTIONS...] [--] COMMAND [ARGUMENTS...]
                              stack layers, lowest first
   --ro-bind SRC:DST          Add a read-only bind mount (repeatable)
   --setenv K=V               Set an environment variable (repeatable)
+  --pass-env K               Copy an environment variable from the caller, if set
+                             (repeatable)
   --source-date-epoch EPOCH   Set SOURCE_DATE_EPOCH
   --bind-cwd                 Bind and enter the project root
   --network                  Grant network access (default: unshared)
@@ -115,6 +117,7 @@ class Options:
         self.tools: list[str] = []
         self.ro_bind: list[tuple[str, str]] = []
         self.setenv: dict[str, str] = {}
+        self.pass_env: list[str] = []
         self.source_date_epoch: int | None = None
         self.bind_cwd = False
         self.network = False
@@ -262,6 +265,8 @@ def _parse(argv: list[str] | None) -> Options:
             if not key or not separator:
                 _fail("--setenv requires NAME=VALUE")
             args.setenv[key] = value
+        elif option == "--pass-env":
+            args.pass_env.append(_value(argument, argv))
         elif option == "--source-date-epoch":
             value = _value(argument, argv)
             try:
@@ -409,6 +414,9 @@ def _launch(args: Options, tools: int, project: Bind | None) -> Launch:
     if args.source_date_epoch is not None:
         environment["SOURCE_DATE_EPOCH"] = str(args.source_date_epoch)
     environment.update(args.setenv)
+    for name in args.pass_env:
+        if name in os.environ:
+            environment[name] = os.environ[name]
     if args.box:
         environment.update(_box(args.box))
     if args.relaxed:
