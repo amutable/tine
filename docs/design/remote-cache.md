@@ -29,6 +29,13 @@ can rebuild and compare.
 **A developer machine is not trusted.** They only get read access and no trusted signing certificate, and
 thus cannot poison the cache.
 
+**Other users on the machine are not trusted, the user's own processes are.** Every user can connect to
+the shim's loopback port. The shim refuses every gRPC call that doesn't carry its token. It hands the
+token out over its status socket, which only its own user can use, and `tine buck` passes it on in the
+environment. Another user therefore can neither read cached outputs nor make a builder sign and publish
+a result. A process of the shim's own user can read the token, so the build actions a builder runs are
+trusted as much as the builder.
+
 **The local store is trusted no further than the bucket.** Every build machine (of the same user) reaches
 its shim, and the store directory is shared, so both are ways for one build to influence the next one. A
 shim with an authority therefore serves no unsigned result. Pointers and blobs in the store are verified
@@ -326,6 +333,10 @@ it may upload; it ignores the `update_enabled` capability which a RE-API server 
 A shim that refuses uploading would cause `WARN ... Cache upload for <digest> failed` noise on readers
 (i.e. developer builds). To avoid that, tell Buck2 via configuration: `tine` writes `[tine] cache-uploads`
 from the `[cache]` settings, and `platform/defs.bzl` gates the executor's `allow_cache_uploads` on it.
+
+`tine` configures Buck2 to send the shim's token in an `x-tine-token` header with every call, using
+`http_headers` with an environment variable that `tine buck` sets. Buck2 substitutes the variable when it
+connects, so the token is never written to a file.
 
 Buck2 fails an action outright when the cache it was configured with does not answer, rather than
 treating it as a miss. So `tine buck` builds the shim with `--no-remote-cache`, in the foreground so that

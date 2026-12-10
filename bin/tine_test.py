@@ -408,6 +408,8 @@ class TestRenderLocalConfigBlock(RepositoryTestCase):
         lines = tine.render_local_config_block(self.repo, [], cache)
         self.assertIn(f"[{tine.RE_CLIENT}]", lines)
         self.assertIn(f"address = 127.0.0.1:{cache.port}", lines)
+        # Buck sends the shim's token with every call, and reads it from the environment.
+        self.assertIn("http_headers = x-tine-token:$TINE_CACHE_TOKEN", lines)
         # Buck defaults this to true, and the shim serves plaintext on the loopback.
         self.assertIn("tls = false", lines)
         self.assertNotIn(f"[{tine.RE_CLIENT}]", tine.render_local_config_block(self.repo, []))
