@@ -107,6 +107,10 @@ class Writer(Protocol):
 
     def refresh(self, key: str) -> bool: ...
 
+    def create(self, key: str, data: bytes) -> bool: ...
+
+    def exists(self, key: str) -> bool: ...
+
     def describe(self) -> str: ...
 
 
@@ -193,6 +197,41 @@ class S3Writer(Writer):
         copy = {"x-amz-copy-source": f"/{self.bucket}/{key}", "x-amz-metadata-directive": "REPLACE"}
         try:
             self._send(self._signed("PUT", key, b"", copy))
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code == 404:
+                return False
+            raise
+        return True
+
+    @override
+    def create(self, key: str, data: bytes) -> bool:
+        """Write the object unless the bucket has an object under `key`.
+
+        Return False if the bucket has an object under `key` already. The bucket checks the key and
+        writes the object in one step. When several builders create the same key at the same time,
+        exactly one of them writes it. R2 receives the whole body before it refuses a create, so call
+        `exists()` first to skip the upload.
+        """
+        try:
+            self._send(self._signed("PUT", key, data, {"if-none-match": "*"}))
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code == 412:
+                return False
+            raise
+        log.info("PUT s3://%s/%s, %d bytes", self.bucket, key, len(data))
+        return True
+
+    @override
+    def exists(self, key: str) -> bool:
+        """Return whether the bucket has an object under `key`.
+
+        Another builder can write or delete the object right after the answer. Callers only use it
+        to skip an upload that `create()` would refuse anyway.
+        """
+        try:
+            self._send(self._signed("HEAD", key, b"", {}))
         except urllib.error.HTTPError as error:
             error.close()
             if error.code == 404:
