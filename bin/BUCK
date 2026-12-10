@@ -27,6 +27,8 @@ python.test(
         "//remote_cache:lib",
     ],
     srcs = [
+        "bootstrap.py",
+        "bootstrap_test.py",
         "bump.py",
         "bump_test.py",
         "cache_shim.py",

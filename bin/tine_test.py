@@ -2902,6 +2902,165 @@ class TestInit(unittest.TestCase):
         self.assertFalse((self.into / ".buckconfig").exists())
 
 
+class TestInitBootstrap(RepositoryTestCase):
+    """Tests for `init --bootstrap`, run from a checkout of the cell that is outside the project."""
+
+    @override
+    def setUp(self) -> None:
+        super().setUp()
+        pins(self.repo)
+        (self.repo / ".buckconfig").write_text(CELL_BUCKCONFIG)
+        (self.repo / tine.BOOTSTRAP_SOURCE).parent.mkdir()
+        (self.repo / tine.BOOTSTRAP_SOURCE).write_text("#!/bin/true\n")
+        git("remote", "add", "origin", "https://example.com/tine.git", cwd=self.repo)
+        git("add", "--all", cwd=self.repo)
+        self.head = self.commit()
+        self.push()
+        self.into = scratch(self, "tine-test-project.")
+        patched = unittest.mock.patch.object(tine, "wrapper_cell_root", return_value=self.repo)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def push(self, branch: str = "main") -> None:
+        """Update the remote-tracking ref as a push would. The URL of the origin does not exist."""
+        git("update-ref", f"refs/remotes/origin/{branch}", "HEAD", cwd=self.repo)
+
+    def init(self, *arguments: str) -> str:
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            tine.init_command(self.into, ["--bootstrap", *arguments])
+        return stderr.getvalue()
+
+    def pinned(self) -> dict[str, object]:
+        return cast(dict[str, object], json.loads((self.into / tine.PINS).read_text()))
+
+    def test_it_writes_a_project_that_clones_the_cell_itself(self) -> None:
+        self.init()
+        script = self.into / tine.COMMAND
+        self.assertEqual(script.read_text(), "#!/bin/true\n")
+        self.assertTrue(os.access(script, os.X_OK))
+        self.assertEqual(
+            self.pinned(),
+            {
+                "tine": {
+                    "repository": "https://example.com/tine.git",
+                    "ref": "refs/heads/main",
+                    "commit": self.head,
+                }
+            },
+        )
+        self.assertEqual(tine.read_project_buckconfig(self.into)["cells"]["tine"], "tine")
+        self.assertIn("/tine/\n", (self.into / ".gitignore").read_text())
+        # `init` does not clone the checkout. The first run of the bootstrap does.
+        self.assertFalse((self.into / "tine").exists())
+
+    def test_the_pin_follows_the_default_branch_of_the_origin(self) -> None:
+        self.push("trunk")
+        git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk", cwd=self.repo)
+        self.init()
+        self.assertEqual(cast(dict[str, str], self.pinned()["tine"])["ref"], "refs/heads/trunk")
+
+    def test_it_takes_no_path(self) -> None:
+        with self.assertRaisesRegex(SystemExit, "takes no <path>"):
+            self.init("third-party/tine")
+
+    def test_the_pin_joins_the_tools_a_project_already_pins(self) -> None:
+        (self.into / tine.PINS).write_text('{"ruff": {}}')
+        self.init()
+        self.assertEqual(sorted(self.pinned()), ["ruff", "tine"])
+
+    def test_a_gitignore_it_may_not_write(self) -> None:
+        (self.into / ".gitignore").write_text("mine\n")
+        self.assertIn("add /tine/ and /.buck/ to .gitignore", self.init())
+
+    def test_a_commit_the_origin_does_not_have(self) -> None:
+        self.commit()
+        with self.assertRaisesRegex(SystemExit, "origin/main does not have"):
+            self.init()
+        # The failed run must not write `.buckconfig`, or the second run would fail because it exists.
+        self.assertFalse((self.into / ".buckconfig").exists())
+        self.push()
+        self.init()
+
+    def test_the_pin_has_an_https_url_that_every_clone_can_fetch(self) -> None:
+        # Other clones of the project and CI runners clone the pin over https without credentials.
+        # Check that an SSH origin becomes its https URL, that a token stays out of the pin, and that
+        # an insteadOf rewrite of this machine does not reach the pin.
+        git("config", "url.git@example.com:.insteadOf", "https://example.com/", cwd=self.repo)
+        for origin in (
+            "https://example.com/tine.git",
+            "https://user:token@example.com/tine.git",
+            "git@example.com:tine.git",
+            "git@example.com:/tine.git",
+            "ssh://git@example.com:22/tine.git",
+        ):
+            with self.subTest(origin):
+                (self.into / tine.PINS).unlink(missing_ok=True)
+                (self.into / ".buckconfig").unlink(missing_ok=True)
+                git("remote", "set-url", "origin", origin, cwd=self.repo)
+                self.init()
+                self.assertEqual(
+                    cast(dict[str, str], self.pinned()["tine"])["repository"], "https://example.com/tine.git"
+                )
+
+    def test_an_origin_on_this_machine_cannot_be_pinned(self) -> None:
+        git("remote", "set-url", "origin", str(self.repo), cwd=self.repo)
+        with self.assertRaisesRegex(SystemExit, "cannot fetch the origin"):
+            self.init()
+
+    def test_it_updates_the_command_of_an_initialized_project(self) -> None:
+        self.init()
+        pinned = self.pinned()
+        (self.into / tine.COMMAND).write_text("#!/bin/false\n")
+        buckconfig = (self.into / ".buckconfig").read_text()
+        self.init()
+        self.assertEqual((self.into / tine.COMMAND).read_text(), "#!/bin/true\n")
+        self.assertEqual(self.pinned(), pinned)
+        self.assertEqual((self.into / ".buckconfig").read_text(), buckconfig)
+
+    def test_an_initialized_project_with_the_cell_elsewhere(self) -> None:
+        (self.into / tine.CONFIG).write_text('[buckconfig.cells]\nroot = "."\ntine = "third-party/tine"\n')
+        (self.into / ".buckconfig").write_text("")
+        with self.assertRaisesRegex(SystemExit, "must set tine to 'tine'"):
+            self.init()
+        self.assertFalse((self.into / tine.COMMAND).exists())
+
+    def test_a_project_that_keeps_its_configuration_in_tine(self) -> None:
+        # A project can keep tine.toml in its tine/ directory, with its own script as tine/bin/tine
+        # and the checkout in tine/tine/. Check that `init --bootstrap` replaces tine/bin/tine and pins
+        # tine in tine/tine.lock.json, and names tine/tine/ as the directory to ignore.
+        config = self.into / tine.CONFIG_DIR
+        (config / "bin").mkdir(parents=True)
+        (config / tine.CONFIG).write_text('[buckconfig.cells]\nroot = "."\ntine = "tine/tine"\n')
+        (config / tine.COMMAND).write_text("#!/bin/sh\n")
+        (self.into / ".buckconfig").write_text("")
+        stderr = self.init()
+        self.assertEqual((config / tine.COMMAND).read_text(), "#!/bin/true\n")
+        pinned = json.loads((config / tine.PINS).read_text())
+        self.assertEqual(pinned["tine"]["commit"], self.head)
+        self.assertFalse((self.into / tine.PINS).exists())
+        self.assertFalse((self.into / tine.COMMAND).exists())
+        self.assertIn("add /tine/tine/ to .gitignore", stderr)
+
+    def test_a_project_inside_another_project(self) -> None:
+        (self.into / ".buckconfig").write_text("")
+        (self.into / "sub").mkdir()
+        with (
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaisesRegex(SystemExit, "cannot be a project of its own"),
+        ):
+            tine.init_command(self.into / "sub", ["--bootstrap"])
+        self.assertEqual(sorted(p.name for p in (self.into / "sub").iterdir()), [])
+
+    def test_it_replaces_a_symlink_instead_of_writing_through_it(self) -> None:
+        target = self.into / "target"
+        target.write_text("another command\n")
+        (self.into / "bin").mkdir()
+        (self.into / tine.COMMAND).symlink_to(target)
+        self.init()
+        self.assertEqual(target.read_text(), "another command\n")
+        self.assertFalse((self.into / tine.COMMAND).is_symlink())
+
+
 class TestGitExcludes(RepositoryTestCase):
     """What a `.gitignore` this command may not write says, said where only the checkout reads it."""
 
@@ -3448,13 +3607,27 @@ class TestMain(unittest.TestCase):
         )
         data = root / "tine.lock.json"
         self.assertEqual(
-            [call.args for call in main.call_args_list],
+            [call.args[:3] for call in main.call_args_list],
             [
                 (data, root / "ty.toml", ["--all"]),
                 (data, root / "pyproject.toml", ["--tool", "ruff"]),
                 (data, None, ["--tool", "go"]),
             ],
         )
+
+    def test_bump_reads_the_pins_next_to_the_configuration(self) -> None:
+        # A project with tine.toml in tine/ keeps tine.lock.json in tine/ as well. Check that bump
+        # updates that file.
+        root = scratch(self)
+        (root / tine.CONFIG_DIR).mkdir()
+        (root / tine.CONFIG_DIR / tine.CONFIG).write_text("")
+        with (
+            unittest.mock.patch.object(tine, "project_root", return_value=root),
+            unittest.mock.patch.object(tine, "prepare_buck"),
+            unittest.mock.patch("bump.main") as main,
+        ):
+            tine.main(["bump", "--all"])
+        self.assertEqual(main.call_args.args[0], root / tine.CONFIG_DIR / tine.PINS)
 
     def test_no_such_command(self) -> None:
         with self.assertRaisesRegex(SystemExit, "no such command: nope"):
