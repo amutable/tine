@@ -13,6 +13,7 @@ import functools
 import http.server
 import os
 import threading
+import urllib.parse
 from collections import Counter
 from pathlib import Path
 from typing import override
@@ -30,7 +31,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     @override
     def do_GET(self) -> None:  # noqa: N802 - the base class names it
-        key = self.path.lstrip("/")
+        key = urllib.parse.unquote(self.path.lstrip("/"))
         self.counts[key] += 1
         self.agents.add(self.headers.get("User-Agent", ""))
         if key in self.broken:
