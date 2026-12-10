@@ -40,6 +40,12 @@ CLIENTS = "/clients/"
 PORT_BASE = 20480
 PORT_COUNT = 4096
 
+# `tine buck` exports the shim's token in TOKEN_ENV. Buck substitutes it into the TOKEN_HEADER header
+# of every call, and the shim refuses a call without it. The header name is the same as
+# `shim.TOKEN_HEADER` in remote_cache/shim.py.
+TOKEN_ENV = "TINE_CACHE_TOKEN"
+TOKEN_HEADER = "x-tine-token"
+
 # Settings which can't be committed to tine.toml. dir= is machine specific, and a checked out branch
 # must not weaken a configured cache.
 LOCAL_ONLY = frozenset({"dir", "s3_insecure", "unsigned"})
@@ -331,8 +337,8 @@ def _build(buck: list[str], expected: list[str]) -> list[str]:
         return cast(list[str], json.loads(command.read_text())["argv"])
 
 
-def start(cache: CacheSettings, buck: list[str]) -> None:
-    """Build the shim through `buck`, start it, and wait until it serves or say why it does not.
+def start(cache: CacheSettings, buck: list[str]) -> dict[str, object]:
+    """Build the shim through `buck`, start it, wait until it serves, and return its report.
 
     A concurrent start from another checkout loses the store's lock to the first, which is then
     the one to use.
@@ -356,10 +362,10 @@ def start(cache: CacheSettings, buck: list[str]) -> None:
         if report is not None:
             if report.get("argv") != expected:
                 fail(_other(report, cache))
-            return
+            return report
         if process.poll() is not None:
             if (report := ask(cache.dir, client=os.getpid())) is not None and report.get("argv") == expected:
-                return
+                return report
             tail = " ".join(log.read_text(errors="replace").split()[-60:])
             fail(f"the cache shim exited with {process.returncode} instead of serving {cache.dir}: {tail}")
         if time.monotonic() - started > START_TIMEOUT:
@@ -368,17 +374,42 @@ def start(cache: CacheSettings, buck: list[str]) -> None:
         time.sleep(0.2)
 
 
-def ensure(cache: CacheSettings, prepare: Callable[[], list[str]]) -> None:
+def ensure(cache: CacheSettings, prepare: Callable[[], list[str]]) -> dict[str, object]:
     """Have a shim serving this cache, starting one with the Buck `prepare` readies unless one does.
+
+    Returns the report of the shim.
 
     This process is what becomes Buck, so registering it here is what keeps the shim from timing
     out during a build whose actions have nothing to ask it for a while.
     """
     report = ask(cache.dir, client=os.getpid())
     if report is None:
-        start(cache, prepare())
-    elif report.get("argv") != arguments(cache):
+        return start(cache, prepare())
+    if report.get("argv") != arguments(cache):
         fail(_other(report, cache))
+    return report
+
+
+def running(cache: CacheSettings) -> dict[str, object] | None:
+    """The report of the shim serving this cache with these settings, or None."""
+    report = ask(cache.dir)
+    return report if report is not None and report.get("argv") == arguments(cache) else None
+
+
+def export(report: Mapping[str, object] | None) -> None:
+    """Pass the shim's token to Buck through the environment.
+
+    A token inherited from another `tine buck` belongs to the shim of that command, so it is replaced.
+    Buck fails on a header that names an unset variable, so the token is set even without a shim.
+    """
+    os.environ[TOKEN_ENV] = ""
+    if report is not None and isinstance(token := report.get("token"), str):
+        os.environ[TOKEN_ENV] = token
+
+
+def unexport() -> None:
+    """Drop the token of another `tine buck` for a command without a shared cache."""
+    os.environ.pop(TOKEN_ENV, None)
 
 
 def status(cache: CacheSettings) -> None:

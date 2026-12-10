@@ -182,6 +182,32 @@ class TestArguments(SettingsCase):
         ])  # fmt: skip
 
 
+class TestExport(unittest.TestCase):
+    @override
+    def setUp(self) -> None:
+        self.enterContext(unittest.mock.patch.dict(os.environ))
+
+    def test_the_token_from_the_report_is_exported(self) -> None:
+        # Buck sends the shim's token with every call, and reads it from the environment.
+        cache_shim.export({"token": "a-token"})
+        self.assertEqual(os.environ.get(cache_shim.TOKEN_ENV), "a-token")
+
+    def test_an_inherited_token_is_replaced(self) -> None:
+        # A token from an outer `tine buck` belongs to another shim. Without a shim, or with one that
+        # reports no token, the token is empty, because Buck fails on an unset variable in a header.
+        for report in (None, {}):
+            with self.subTest(report=report):
+                os.environ[cache_shim.TOKEN_ENV] = "another-token"
+                cache_shim.export(report)
+                self.assertEqual(os.environ.get(cache_shim.TOKEN_ENV), "")
+
+    def test_the_token_is_dropped_without_a_shared_cache(self) -> None:
+        # A command without a cache configured sends no header and runs no shim.
+        os.environ[cache_shim.TOKEN_ENV] = "another-token"
+        cache_shim.unexport()
+        self.assertNotIn(cache_shim.TOKEN_ENV, os.environ)
+
+
 class SocketCase(SettingsCase):
     @override
     def setUp(self) -> None:
@@ -295,6 +321,15 @@ class TestLifecycle(SocketCase):
         other = self.configured(reader(dir="store", port=self.cache.port + 1))
         with self.assertRaisesRegex(SystemExit, "already serves .* with other settings, as pid"):
             cache_shim.ensure(other, unittest.mock.Mock())
+
+    def test_running_reports_only_a_shim_with_these_settings(self) -> None:
+        # A nested `tine buck` asks for the shim that serves its own settings, and starts nothing.
+        self.assertIsNone(cache_shim.running(self.cache))
+        cache_shim.ensure(self.cache, unittest.mock.Mock(return_value=self.serving()))
+        report = cache_shim.running(self.cache)
+        assert report is not None
+        self.assertEqual(report["argv"], cache_shim.arguments(self.cache))
+        self.assertIsNone(cache_shim.running(self.configured(reader(dir="store", port=self.cache.port + 1))))
 
     def test_a_build_that_fails_starts_nothing(self) -> None:
         """Buck has said why on the terminal already."""

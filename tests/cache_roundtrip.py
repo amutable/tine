@@ -59,6 +59,7 @@ QUIET = (
     "bundles gone",
     "bundles refused",
     "bundles too large",
+    "calls refused",
     "incomplete",
     "pointers refused",
     "publish failures",

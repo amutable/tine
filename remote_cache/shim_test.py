@@ -77,6 +77,7 @@ class ShimCase(unittest.TestCase):
         signer: signing.Signer | None = None,
         verifier: signing.Authority | None = None,
         store: store_module.Store | None = None,
+        token: str | None = None,
     ) -> None:
         """A shim on a fresh store, and a channel to it. Called again for a second shim."""
         self.counts = shim.Counts()
@@ -89,6 +90,7 @@ class ShimCase(unittest.TestCase):
             verifier=verifier,
             activity=self.activity,
             counts=self.counts,
+            token=token,
         )
         self.server.start()
         self.addCleanup(self.server.stop, 0)
@@ -1021,6 +1023,40 @@ class TestIdleTimeout(ShimCase):
         before = self.activity.last
         self.get_capabilities()
         self.assertGreater(self.activity.last, before)
+
+
+class TestToken(ShimCase):
+    @override
+    def setUp(self) -> None:
+        self.start_shim(token="a-token")
+
+    def call(self, metadata: tuple[tuple[str, str], ...]) -> grpc.StatusCode | None:
+        """The status that GetCapabilities fails with when it sends `metadata`, or None."""
+        call = self.unary(reapi.CAPABILITIES, "GetCapabilities", reapi.ServerCapabilities.parse)
+        try:
+            call(reapi.Empty(), metadata=metadata)
+        except grpc.RpcError as error:
+            return status_of(error)
+        return None
+
+    def test_a_call_needs_the_token(self) -> None:
+        # Another user on the machine can connect to the port, but doesn't know the token. A call
+        # without the token or with another one is refused and counted, and a call with it is served.
+        self.assertEqual(self.call(()), grpc.StatusCode.UNAUTHENTICATED)
+        self.assertEqual(self.call(((shim.TOKEN_HEADER, "another-token"),)), grpc.StatusCode.UNAUTHENTICATED)
+        self.assertIsNone(self.call(((shim.TOKEN_HEADER, "a-token"),)))
+        self.assertEqual(self.counts.report()["calls refused"], 2)
+
+    def test_a_streaming_call_is_refused_too(self) -> None:
+        # ByteStream Read streams its response, and a refusal has to fit that kind of call.
+        read = self.channel.unary_stream(
+            f"/{reapi.BYTESTREAM}/Read",
+            request_serializer=serialize,
+            response_deserializer=reapi.ReadResponse.parse,
+        )
+        with self.assertRaises(grpc.RpcError) as raised:
+            list(read(reapi.ReadRequest(resource_name=self.resource(reapi.Digest.for_bytes(b"")))))
+        self.assertEqual(status_of(raised.exception), grpc.StatusCode.UNAUTHENTICATED)
 
 
 class SlowWriter:

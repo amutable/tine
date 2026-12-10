@@ -642,7 +642,9 @@ def cache_client(cache: cache_shim.CacheSettings | None) -> dict[str, str]:
     """How Buck reaches the shim. Plaintext, because the shim only ever listens on the loopback."""
     if cache is None:
         return {}
-    return {"address": f"127.0.0.1:{cache.port}", "tls": "false"}
+    # Buck substitutes the variable when it connects, so the token itself is never written to a file.
+    header = f"{cache_shim.TOKEN_HEADER}:${cache_shim.TOKEN_ENV}"
+    return {"address": f"127.0.0.1:{cache.port}", "tls": "false", "http_headers": header}
 
 
 def dev_targets(root: Path, config: dict[str, dict[str, str]], mounts: list[str]) -> list[str]:
@@ -2111,9 +2113,21 @@ def buck_command(argv: list[str]) -> None:
         # Before entering the namespace of the project mounts, or the shim would keep every project
         # mount mounted for as long as it runs. The cost is that its pin comes from the outer checkout
         # rather than a mounted cell's.
-        # TINE_MOUNTS means entering the namespace already re-executed this, which ensured it once.
-        if command.subcommand not in BUCK_COMMAND_NO_ACTION and not os.environ.get(TINE_MOUNTS_ENV):
-            cache_shim.ensure(cache, lambda: before_shim(root, settings, command.isolation))
+        if command.subcommand not in BUCK_COMMAND_NO_ACTION:
+            # TINE_MOUNTS means entering the namespace already re-executed this, which ensured it once.
+            # A `tine box` shell passes TINE_MOUNTS on as well. The running shim is asked for its token
+            # so that an inherited token of another shim isn't used.
+            if os.environ.get(TINE_MOUNTS_ENV):
+                report = cache_shim.running(cache)
+            else:
+                report = cache_shim.ensure(cache, lambda: before_shim(root, settings, command.isolation))
+            # Buck runs without a daemon, so it inherits the environment of this process.
+            cache_shim.export(report)
+        else:
+            # Buck fails on a header that names an unset variable.
+            os.environ.setdefault(cache_shim.TOKEN_ENV, "")
+    else:
+        cache_shim.unexport()
     # A completing shell must neither download nor rewrite shared configuration on a keypress.
     config, mounts = prepare_buck(
         root, settings, ["buck", *argv], refresh_config=command.subcommand != "complete"

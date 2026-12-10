@@ -158,5 +158,8 @@ When a build is slower than it should be, read the counters of the machine's shi
 - **`bundles gone`**: pointers whose bundle has expired. Check the bucket's age rules if it keeps happening.
 - **`incomplete`**: a result whose outputs could not all be had. Usually `bundles gone` in disguise.
 - **`publish failures`** on a builder: uploads fail and Buck2 only warned. Check the write key and the log.
+- **`calls refused`**: calls that came without the shim's token. Buck sends the token only when `tine buck`
+  runs it. A refused call comes from another program that connected to the shim's port, such as a
+  process of another user.
 
 A shim that `tine cache-status` finds not running is started by the next build.

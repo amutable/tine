@@ -12,9 +12,11 @@ Buck2 calls nine methods. It never asks to execute anything, so there is no Exec
 import argparse
 import datetime
 import functools
+import hmac
 import json
 import logging
 import os
+import secrets
 import sys
 import threading
 import time
@@ -25,7 +27,7 @@ from concurrent import futures
 from contextlib import ExitStack, closing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NoReturn, cast, override
+from typing import NoReturn, Protocol, cast, override
 
 import grpc
 from cryptography.exceptions import UnsupportedAlgorithm
@@ -827,6 +829,85 @@ class Activity(grpc.ServerInterceptor):
         return continuation(handler_call_details)
 
 
+# Buck sends the token in the gRPC metadata under this key. `tine` names it in Buck's `http_headers`.
+TOKEN_HEADER = "x-tine-token"
+
+
+class Authenticate(grpc.ServerInterceptor):
+    """Refuse every call that doesn't carry the shim's token.
+
+    Every user on the machine can connect to the port. `tine` reads the token from the status socket,
+    which only our own user can use, and passes it to Buck in the environment. Without the token,
+    another user could read cached outputs, and on a builder upload results that the builder signs.
+    """
+
+    def __init__(self, token: str, counts: Counts) -> None:
+        self.token = token.encode()
+        self.counts = counts
+
+    @override
+    def intercept_service(
+        self,
+        continuation: Callable[[grpc.HandlerCallDetails], grpc.RpcMethodHandler | None],
+        handler_call_details: grpc.HandlerCallDetails,
+    ) -> grpc.RpcMethodHandler | None:
+        details = cast(_CallDetails, handler_call_details)
+        metadata = dict(details.invocation_metadata or ())
+        handler = continuation(handler_call_details)
+        if handler is None or hmac.compare_digest(metadata.get(TOKEN_HEADER, "").encode(), self.token):
+            return handler
+        self.counts.add("calls refused")
+        return _refusing(handler)
+
+
+class _CallDetails(Protocol):
+    """The `invocation_metadata` attribute that grpc documents for a `HandlerCallDetails`.
+
+    Debian's grpcio type stubs don't declare it. Reading it from a `HandlerCallDetails` fails the
+    type check with Debian's stubs.
+    """
+
+    invocation_metadata: tuple[tuple[str, str], ...] | None
+
+
+class _MethodHandler(Protocol):
+    """The streaming flags and codecs that grpc documents for an `RpcMethodHandler`.
+
+    The grpcio type stubs of Arch and Debian don't declare them. Reading them from an
+    `RpcMethodHandler` fails the type check with those stubs.
+    """
+
+    request_streaming: bool
+    response_streaming: bool
+    request_deserializer: Callable[[bytes], object] | None
+    response_serializer: Callable[[object], bytes] | None
+
+
+def _refusing(method: grpc.RpcMethodHandler) -> grpc.RpcMethodHandler:
+    """A handler of the same kind as `method` that fails every call with UNAUTHENTICATED."""
+    handler = cast(_MethodHandler, method)
+
+    def refuse(request: object, context: grpc.ServicerContext) -> NoReturn:
+        abort(context, grpc.StatusCode.UNAUTHENTICATED, "no valid cache shim token")
+
+    if handler.request_streaming and handler.response_streaming:
+        kind = grpc.stream_stream_rpc_method_handler
+    elif handler.request_streaming:
+        kind = grpc.stream_unary_rpc_method_handler
+    elif handler.response_streaming:
+        kind = grpc.unary_stream_rpc_method_handler
+    else:
+        kind = grpc.unary_unary_rpc_method_handler
+    return cast(
+        grpc.RpcMethodHandler,
+        kind(
+            refuse,
+            request_deserializer=handler.request_deserializer,
+            response_serializer=handler.response_serializer,
+        ),
+    )
+
+
 def build_server(
     port: int,
     store: Store,
@@ -836,17 +917,24 @@ def build_server(
     verifier: signing.Authority | None = None,
     activity: Activity | None = None,
     counts: Counts | None = None,
+    token: str | None = None,
 ) -> tuple[grpc.Server, Store, int]:
     """A server bound to `port`, not yet started, with the store it serves.
 
     Handing back the store is what lets a test assert on what a build actually left behind, rather
     than reading it back out through the API it is testing.
     """
+    counts = counts or Counts()
+    interceptors: list[grpc.ServerInterceptor] = []
+    if token is not None:
+        interceptors.append(Authenticate(token, counts))
+    if activity is not None:
+        interceptors.append(activity)
     server = cast(
         grpc.Server,
         grpc.server(
             futures.ThreadPoolExecutor(max_workers=workers),
-            interceptors=[activity] if activity is not None else None,
+            interceptors=interceptors or None,
             # Buck2 keeps pinging while it waits for a slow lookup. By default, gRPC drops the
             # connection after more than two pings less than five minutes apart with nothing sent
             # back in between (grpc's doc/keepalive.md). 0 tolerates any number of them.
@@ -893,7 +981,10 @@ def serve(
 ) -> None:
     activity = Activity()
     counts = Counts()
-    server, store, bound = build_server(port, store, workers, bucket, signer, verifier, activity, counts)
+    token = secrets.token_urlsafe(16)
+    server, store, bound = build_server(
+        port, store, workers, bucket, signer, verifier, activity, counts, token
+    )
     server.start()
     trust = "unsigned" if verifier is None else verifier.describe()
     if signer is not None:
@@ -909,6 +1000,7 @@ def serve(
             # Verbatim, so whoever would start a shim can tell whether this one is the one they want.
             "argv": sys.argv[1:],
             "address": f"127.0.0.1:{bound}",
+            "token": token,
             "store": str(store.root),
             "bucket": where,
             "trust": trust,
