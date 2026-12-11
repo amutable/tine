@@ -5,11 +5,12 @@
 
 A `GET` of `<kind>/<path>` below the server's URL, such as `go/<module>/@v/<version>.zip`, returns the
 file of that name. `shim.BucketFiles` reads it from the bucket object `archive/<kind>/<path>`. The shim
-can't check the file, so the action that reads it checks it.
+can't check the file, so the action that reads it checks it. A `PUT` of the same path gives the shim a
+file that the action verified. The shim publishes the file to the bucket.
 
-Every other user on the machine can connect to the port. The URL starts with a random token, and a GET
+Every other user on the machine can connect to the port. The URL starts with a random token, and a request
 without the token gets a 404. The actions that read files get the URL in their environment. Another user
-can't read the environment of our processes, so they can't read our files.
+can't read the environment of our processes, so they can't read our files or publish files of their own.
 """
 
 import hmac
@@ -24,6 +25,12 @@ from contextlib import contextmanager
 from typing import Protocol, override
 
 log = logging.getLogger("fileserver")
+
+# A `PUT` with the query `REPLACE` replaces the bucket's copy of a file.
+REPLACE = "replace"
+
+# The server reads a refused body `CHUNK` bytes at a time, so that a large body doesn't fill memory.
+CHUNK = 1 << 20
 
 # A request holds a whole file in memory, up to the size of the shim's store. The server handles at most
 # `REQUESTS` requests at a time, so the files in memory take at most `REQUESTS` times the store size.
@@ -41,12 +48,21 @@ def is_file_name(path: str) -> bool:
 
 
 class Files(Protocol):
-    """The bucket objects that the server serves.
+    """The bucket objects that the server serves and publishes.
 
     `shim.BucketFiles` implements it outside the tests.
     """
 
+    max_bytes: int
+    # `publishing` is False when `push` can't publish. The server then refuses a `PUT` before it reads the
+    # body.
+    publishing: bool
+
     def get(self, name: str) -> bytes | None: ...
+
+    def push(self, name: str, data: bytes, replace: bool) -> None:
+        """Publish a file. An exception means that publishing failed."""
+        ...
 
 
 class _Server(http.server.ThreadingHTTPServer):
@@ -61,9 +77,9 @@ class _Server(http.server.ThreadingHTTPServer):
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
-    # Keep-alive, so that a client reads hundreds of files over one connection.
+    # Keep-alive, so that a client reads or pushes hundreds of files over one connection.
     protocol_version = "HTTP/1.1"
-    # A connection may wait 60 seconds for the next request. Without a timeout,
+    # A connection may wait 60 seconds for the next request or the rest of a body. Without a timeout,
     # every idle connection keeps a thread for as long as the shim runs.
     timeout = 60
 
@@ -104,6 +120,52 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+
+    def do_PUT(self) -> None:  # noqa: N802
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            length = -1
+        if length < 0:
+            # Without a length, the server can't find the end of the body, so it closes the connection.
+            self.send_error(411)
+            return
+        name = self._name()
+        if name is None:
+            self._refuse(404, length)
+            return
+        if not self._files.files.publishing:
+            self._refuse(403, length)
+            return
+        if length > self._files.files.max_bytes:
+            self._refuse(413, length)
+            return
+        with self._files.requests:
+            data = self.rfile.read(length)
+            if len(data) != length:
+                # The client went away partway through the body. Nothing answers, and a truncated file
+                # must never reach the bucket.
+                log.error("push %s: %d of %d bytes arrived", name, len(data), length)
+                self.close_connection = True
+                return
+            try:
+                self._files.files.push(name, data, urllib.parse.urlsplit(self.path).query == REPLACE)
+            except Exception:
+                log.exception("push %s", name)
+                self.send_error(502)
+                return
+            # The answer goes out while the request holds its slot, because `data` stays in memory until
+            # the method returns.
+            self._empty(204)
+
+    def _refuse(self, code: int, length: int) -> None:
+        """Answer a `PUT` without reading its body, then read and drop the body `CHUNK` bytes at a time.
+
+        The client can push the next file over the same connection once the body is read.
+        """
+        self._empty(code)
+        while length > 0 and (chunk := self.rfile.read(min(CHUNK, length))):
+            length -= len(chunk)
 
     def _empty(self, code: int) -> None:
         """A response without a body, which keeps the connection usable for the next request."""

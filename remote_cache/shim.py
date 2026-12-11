@@ -723,7 +723,7 @@ ARCHIVE = "archive"
 
 
 class BucketFiles:
-    """Read the bucket objects that the file server serves.
+    """Read and publish the bucket objects that the file server serves.
 
     The shim doesn't check what the bucket returns. The action that reads a file checks it, and fetches the
     file from its origin when the check fails.
@@ -731,10 +731,16 @@ class BucketFiles:
     The shim keeps no copy of a file and reads the bucket on every request. A file that someone
     deleted or replaced in the bucket then takes effect on every machine at once. The actions that
     read files run only when their result is not in the cache, so the requests are rare.
+
+    A builder publishes every file that an action pushes after it verified the file, so that readers
+    find the file even after its origin has dropped it.
     """
 
     def __init__(self, local: Local) -> None:
         self.local = local
+        self.max_bytes = local.store.max_bytes
+        self.writer = local.bucket.writer if local.bucket is not None else None
+        self.publishing = self.writer is not None
 
     def get(self, name: str) -> bytes | None:
         """The file `name` from below `ARCHIVE` in the bucket, or None.
@@ -743,12 +749,42 @@ class BucketFiles:
         """
         if self.local.bucket is None:
             return None
-        key = f"{ARCHIVE}/{name}"
-        prefix = name.partition("/")[0]
-        data = self.local.get(key, key, f"{prefix} file misses", f"{prefix} files too large")
+        key, kind = _archived(name)
+        data = self.local.get(key, key, f"{kind} file misses", f"{kind} files too large")
         if data is not None:
-            self.local.counts.add(f"{prefix} files fetched")
+            self.local.counts.add(f"{kind} files fetched")
         return data
+
+    def push(self, name: str, data: bytes, replace: bool) -> None:
+        """Publish a file that an action downloaded to `name` below `ARCHIVE`, unless the bucket has it.
+
+        An action sets `replace` after the bucket's copy failed its check. The push then overwrites the
+        bucket's copy.
+        """
+        assert self.writer is not None, "the file server refuses a push when the shim does not publish"
+        key, kind = _archived(name)
+        published = False
+        try:
+            if replace:
+                self.writer.put(key, data)
+                upload = True
+            else:
+                # The name of a file fixes what the file contains, so an object that is there already is
+                # kept.
+                upload = not self.writer.exists(key) and self.writer.create(key, data)
+            if upload:
+                self.local.counts.add(f"{kind} files published")
+                log.info("published %s", key)
+            published = True
+        finally:
+            # Counted like a result that failed to publish, and for the same reason.
+            if not published:
+                self.local.counts.add("publish failures")
+
+
+def _archived(name: str) -> tuple[str, str]:
+    """The bucket key of the file server's file `name`, and its kind, the first component of `name`."""
+    return f"{ARCHIVE}/{name}", name.partition("/")[0]
 
 
 def _serialize(message: reapi.Wireable) -> bytes:

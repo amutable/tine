@@ -5,6 +5,7 @@
 
 import contextlib
 import http.client
+import socket
 import threading
 import unittest
 import urllib.parse
@@ -44,12 +45,16 @@ class TestFileName(unittest.TestCase):
 
 
 class Stub:
-    """Files that contain one file.
+    """Files that contain one file and record what is pushed.
 
-    A read waits for `release` after a test clears it, and counts the reads in `started`.
+    A read or a push waits for `release` after a test clears it, and counts the reads and pushes in
+    `started`.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, publishing: bool = True) -> None:
+        self.max_bytes = 100
+        self.publishing = publishing
+        self.pushed: dict[str, tuple[bytes, bool]] = {}
         self.release = threading.Event()
         self.release.set()
         self.started = threading.Semaphore(0)
@@ -58,6 +63,11 @@ class Stub:
         self.started.release()
         self.release.wait()
         return b"a file" if name == FILE else None
+
+    def push(self, name: str, data: bytes, replace: bool) -> None:
+        self.started.release()
+        self.release.wait()
+        self.pushed[name] = (data, replace)
 
 
 class TestServing(unittest.TestCase):
@@ -101,18 +111,18 @@ class TestServing(unittest.TestCase):
         return thread
 
     @contextlib.contextmanager
-    def holding_the_slot(self) -> Generator[list[int]]:
-        """Hold a first GET in the only slot, and send a second GET, which has to wait for the slot.
+    def holding_the_slot(self, method: str, body: bytes | None = None) -> Generator[list[int]]:
+        """Hold a request with `method` in the only slot, and send a GET that has to wait for the slot.
 
-        The block runs while the first GET holds the slot. Once the block ends, both GETs finish, and the
-        yielded list contains their statuses.
+        The block runs while the first request holds the slot. Once the block ends, both requests finish,
+        and the yielded list contains their statuses.
         """
         self.enterContext(mock.patch.object(fileserver, "REQUESTS", 1))
         files = Stub()
         files.release.clear()
         self.serve(files)
         statuses: list[int] = []
-        threads = [self.send(statuses, "GET")]
+        threads = [self.send(statuses, method, body)]
         try:
             self.assertTrue(files.started.acquire(timeout=30))
             threads.append(self.send(statuses, "GET"))
@@ -127,19 +137,63 @@ class TestServing(unittest.TestCase):
 
     def test_a_request_without_the_token_is_a_404(self) -> None:
         # Another user can connect to the port, but doesn't know the token. The server answers a GET
-        # of a valid path without the token with a 404, and only the GET with the token keeps the shim
-        # running.
-        self.serve(Stub())
+        # and a PUT of a valid path without the token with a 404 and pushes nothing. Only the GET with
+        # the token keeps the shim running.
+        files = Stub()
+        self.serve(files)
         self.assertEqual(self.request("GET", f"{self.prefix}/{FILE}"), 200)
         self.assertEqual(self.request("GET", f"/{FILE}"), 404)
         self.assertEqual(self.request("GET", f"/{self.prefix[2:]}/{FILE}"), 404)
+        self.assertEqual(self.request("PUT", f"/{FILE}", b"something"), 404)
+        self.assertEqual(files.pushed, {})
         self.assertEqual(self.touches, 1)
+
+    def test_a_truncated_body_is_never_pushed(self) -> None:
+        # A client that dies partway through a PUT leaves a short body. The server must not hand it on,
+        # or the bucket would keep a truncated file for good.
+        files = Stub()
+        self.serve(files)
+        with socket.create_connection(self.address) as client:
+            client.sendall(
+                f"PUT {self.prefix}/{FILE} HTTP/1.1\r\nHost: x\r\nContent-Length: 50\r\n\r\n".encode()
+                + b"x" * 10
+            )
+            client.shutdown(socket.SHUT_WR)
+            self.assertEqual(client.recv(1024), b"")
+        self.assertEqual(files.pushed, {})
+
+    def test_a_shim_that_does_not_publish_refuses_before_the_body(self) -> None:
+        # A reader's server answers 403 without waiting for a body it would throw away.
+        self.serve(Stub(publishing=False))
+        with socket.create_connection(self.address, timeout=30) as client:
+            client.sendall(
+                f"PUT {self.prefix}/{FILE} HTTP/1.1\r\nHost: x\r\nContent-Length: 90\r\n\r\n".encode()
+            )
+            self.assertTrue(client.recv(1024).startswith(b"HTTP/1.1 403"))
+
+    def test_a_refused_push_keeps_the_connection(self) -> None:
+        # A client pushes many files over one connection, so a refused file must not stop the files after
+        # it. Push a file over the size limit and a file without the token, then a file that the server
+        # accepts, over the same connection.
+        files = Stub()
+        self.serve(files)
+        self.assertEqual(self.request("PUT", f"{self.prefix}/{FILE}", b"x" * 101), 413)
+        self.assertEqual(self.request("PUT", f"/{FILE}", b"x" * 101), 404)
+        self.assertEqual(self.request("PUT", f"{self.prefix}/{FILE}?replace", b"a file"), 204)
+        self.assertEqual(files.pushed, {FILE: (b"a file", True)})
 
     def test_a_get_over_the_limit_waits(self) -> None:
         # A request holds a whole file in memory, so the server handles at most `REQUESTS` requests at a
         # time. Allow one request, hold the read of a first GET, and check that a second GET doesn't start
         # its read before the first GET finishes. Both GETs return the file in the end.
-        with self.holding_the_slot() as statuses:
+        with self.holding_the_slot("GET") as statuses:
             # A request without the token takes no slot, so it gets its 404 while the slot is held.
             self.assertEqual(self.request("GET", f"/{FILE}"), 404)
         self.assertEqual(statuses, [200, 200])
+
+    def test_a_push_counts_toward_the_limit(self) -> None:
+        # A push holds the whole file in memory, like a GET. Allow one request, hold a push, and check that
+        # a GET doesn't start its read before the push finishes.
+        with self.holding_the_slot("PUT", b"a file") as statuses:
+            pass
+        self.assertEqual(sorted(statuses), [200, 204])

@@ -684,9 +684,10 @@ class FilesCase(BucketCase):
         super().setUp()
         self.files_url = self.serve_files()
 
-    def serve_files(self) -> str:
-        """Serve the current store and the bucket, and return the URL."""
-        files = shim.BucketFiles(shim.Local(self.store, self.a_bucket(), self.counts))
+    def serve_files(self, writing: bool = True) -> str:
+        """Serve the current store and the bucket, written to only if `writing`, and return the URL."""
+        served = bucket.Bucket(bucket.Reader(self.served.url), self.served if writing else None)
+        files = shim.BucketFiles(shim.Local(self.store, served, self.counts))
         return self.enterContext(fileserver.serving(files, self.activity.touch))
 
     def get(self, path: str) -> tuple[int, bytes]:
@@ -697,6 +698,16 @@ class FilesCase(BucketCase):
         except urllib.error.HTTPError as error:
             with error:
                 return error.code, error.read()
+
+    def put(self, path: str, data: bytes, query: str = "") -> int:
+        """The status of a PUT below the server's URL."""
+        request = urllib.request.Request(f"{self.files_url}/{path}{query}", data=data, method="PUT")
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return cast(int, response.status)
+        except urllib.error.HTTPError as error:
+            with error:
+                return error.code
 
 
 class TestBucketFiles(FilesCase):
@@ -740,6 +751,53 @@ class TestBucketFiles(FilesCase):
         before = self.activity.last
         self.get(FILE)
         self.assertGreater(self.activity.last, before)
+
+
+class TestFilePush(FilesCase):
+    def test_a_pushed_file_reaches_another_machine(self) -> None:
+        """A builder publishes the file, and a shim with an empty store reads it from the bucket."""
+        self.assertEqual(self.put(FILE, b"a file"), 204)
+        self.assertEqual((self.served.root / KEY).read_bytes(), b"a file")
+        self.assertEqual(self.counts.report()["test files published"], 1)
+        self.start_shim()
+        self.files_url = self.serve_files(writing=False)
+        self.assertEqual(self.get(FILE), (200, b"a file"))
+
+    def test_a_file_in_the_bucket_is_not_uploaded(self) -> None:
+        """The name of a file fixes what it contains, so a file that another builder published is kept."""
+        self.served.put(KEY, b"a file")
+        with mock.patch.object(self.served, "create", side_effect=AssertionError("uploaded again")):
+            self.assertEqual(self.put(FILE, b"a file"), 204)
+        self.assertNotIn("test files published", self.counts.report())
+
+    def test_a_file_that_another_builder_publishes_first_is_kept(self) -> None:
+        """Another builder can publish a file after the check. The bucket then keeps that builder's copy."""
+        self.served.put(KEY, b"another builder's file")
+        with mock.patch.object(self.served, "exists", return_value=False):
+            self.assertEqual(self.put(FILE, b"a file"), 204)
+        self.assertEqual((self.served.root / KEY).read_bytes(), b"another builder's file")
+        self.assertNotIn("test files published", self.counts.report())
+
+    def test_a_replacing_push_overwrites_the_bucket_copy(self) -> None:
+        """An action replaces the bucket's copy of a file after the copy failed the action's check."""
+        self.served.put(KEY, b"a bad file")
+        self.assertEqual(self.put(FILE, b"a file", "?replace"), 204)
+        self.assertEqual((self.served.root / KEY).read_bytes(), b"a file")
+        self.assertEqual(self.counts.report()["test files published"], 1)
+
+    def test_a_shim_without_a_writer_refuses_a_push(self) -> None:
+        """A reader can't publish, so it refuses the push."""
+        self.files_url = self.serve_files(writing=False)
+        self.assertEqual(self.put(FILE, b"a file"), 403)
+        self.assertEqual(self.served.keys("archive/test"), [])
+
+    def test_a_failed_publish_is_counted_and_tried_again(self) -> None:
+        """A push that fails to reach the bucket is counted, and the next push of the file uploads it."""
+        with mock.patch.object(self.served, "create", side_effect=urllib.error.URLError("refused")):
+            self.assertEqual(self.put(FILE, b"a file"), 502)
+        self.assertEqual(self.counts.report()["publish failures"], 1)
+        self.assertEqual(self.put(FILE, b"a file"), 204)
+        self.assertEqual(self.counts.report()["test files published"], 1)
 
 
 class TestProven(unittest.TestCase):
