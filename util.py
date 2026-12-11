@@ -142,13 +142,15 @@ def compress_zstd(src: Path, out: Path) -> None:
         shutil.copyfileobj(source, sink)
 
 
-def urlopen(url: str, *, agent: str, timeout: float | None = None) -> http.client.HTTPResponse:
+def urlopen(
+    url: str, *, agent: str, timeout: float | None = None, method: str | None = None
+) -> http.client.HTTPResponse:
     """Open one URL, naming the tool that asks.
 
     CDN bot filters (e.g. Cloudflare's) reject Python's default Python-urllib agent. `timeout` bounds
-    each blocking socket operation, not the whole transfer.
+    each blocking socket operation, not the whole transfer. `method` defaults to GET.
     """
-    request = urllib.request.Request(url, headers={"User-Agent": agent})
+    request = urllib.request.Request(url, headers={"User-Agent": agent}, method=method)
     if timeout is None:
         return cast(http.client.HTTPResponse, urllib.request.urlopen(request))
     return cast(http.client.HTTPResponse, urllib.request.urlopen(request, timeout=timeout))
