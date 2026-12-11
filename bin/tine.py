@@ -49,6 +49,7 @@ CATALOG = "catalog"
 SETTINGS_CELL = "settings"
 COMMAND = "bin/tine"
 COMMANDS = "commands"
+GITHUB = "github"
 COMMAND_PATH = Path(__file__).with_suffix("")
 MOUNTS = "mounts"
 MOUNT_CONFIG = f"{HOME}/tine-mounts.toml"
@@ -260,8 +261,12 @@ def project_settings(root: Path) -> dict[str, dict[str, object]]:
     config = config_path(root)
     for path in (config, config.with_name(LOCAL_SETTINGS)):
         settings = read_toml(path)
-        if extra := sorted(set(settings) - {BUCK2, COMMANDS, BUCKCONFIG, cache_shim.SECTION}):
+        if extra := sorted(set(settings) - {BUCK2, COMMANDS, BUCKCONFIG, GITHUB, cache_shim.SECTION}):
             fail(f"{path} has unknown sections: {', '.join(extra)}")
+        # A GitHub runner sees only committed files. tine//github:configure therefore reads [github] from
+        # tine.toml only, and [github] in tine.local.toml would have no effect.
+        if GITHUB in settings and path.name != CONFIG:
+            fail(f"[{GITHUB}] in {path} belongs in {CONFIG}, which the GitHub runners read")
         for section, table in settings.items():
             values = object_table(table, f"[{section}] in {path}")
             if section == cache_shim.SECTION and path.name == CONFIG:

@@ -33,6 +33,7 @@ jobs:
         with: # zizmor: ignore[artipacked] pull_request.py pushes with the persisted deploy key
           ssh-key: ${{ secrets.DEPLOY_KEY }}
 
+      # tine//github:configure puts the git credentials step of a project here.
       # In a project, bin/tine clones the pinned tine on its first run.
       - name: Clone the pinned tine
         run: bin/tine help
