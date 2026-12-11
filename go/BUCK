@@ -63,6 +63,7 @@ python.binary(
         ":toolchain",
         "//:specs",
         "//:util",
+        "//remote_cache:fileclient",
     ],
 )
 
@@ -116,6 +117,7 @@ python.test(
     deps = [
         "//:specs",
         "//:util",
+        "//remote_cache:fileclient",
         "//rootfs:rootfs",
     ],
 )

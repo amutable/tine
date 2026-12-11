@@ -210,7 +210,8 @@ def _go_package_impl(ctx: AnalysisContext) -> list[Provider]:
             build_mode = ctx.attrs.build_mode,
             cgo = ctx.attrs.cgo,
             cgo_cflags = ctx.attrs.cgo_cflags,
-            fetch = box.run(box = build_box, exe = ctx.attrs._fetch, network = True),
+            # `tine buck` sets TINE_CACHE_FILES to the URL of the cache shim's file server. See go/fetch.py.
+            fetch = box.run(box = build_box, exe = ctx.attrs._fetch, network = True, pass_env = ["TINE_CACHE_FILES"]),
             gocache = gocache.as_output() if gocache != None else None,
             goarch = architecture.spelling(ctx.attrs._arch, "go"),
             incremental = ctx.attrs.incremental,

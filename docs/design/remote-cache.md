@@ -29,12 +29,12 @@ can rebuild and compare.
 **A developer machine is not trusted.** They only get read access and no trusted signing certificate, and
 thus cannot poison the cache.
 
-**Other users on the machine are not trusted, the user's own processes are.** Every user can connect to
-the shim's loopback port. The shim refuses every gRPC call that doesn't carry its token. It hands the
-token out over its status socket, which only its own user can use, and `tine buck` passes it on in the
-environment. Another user therefore can neither read cached outputs nor make a builder sign and publish
-a result. A process of the shim's own user can read the token, so the build actions a builder runs are
-trusted as much as the builder.
+**Other users on the machine are not trusted, the user's own processes are.** Every user can connect to the
+shim's loopback ports. The shim refuses every gRPC call that doesn't carry its token, and serves the files
+below `archive/` only below a URL that contains a second token. It hands both out over its status socket,
+which only its own user can use, and `tine buck` passes them on in the environment. Another user therefore
+can neither read cached outputs nor make a builder sign and publish a result. A process of the shim's own
+user can read the tokens, so the build actions a builder runs are trusted as much as the builder.
 
 **The local store is trusted no further than the bucket.** Every build machine (of the same user) reaches
 its shim, and the store directory is shared, so both are ways for one build to influence the next one. A
@@ -108,12 +108,15 @@ Two PUTs per cached action, nothing per output. Writes happen via the S3 API wit
 
 - `ac/<action digest>`: the pointers: `signature || { bundle name, result }`
 - `bundle/<set digest>`: the bundles
+- `archive/go/<module>/@v/<version>.mod` and `.zip`: the Go modules that `go_fetch` downloads, see "Go
+  modules" below
 - `keys/<key id>`: the certificate of a signing key
 
-Flat keys under these three prefixes, no sharding (not necessary any more with recent providers). The
-read path is identical whether it is served by a bucket's public domain, a static file server, or
-something local. Sharding is done on the local file system side, as that works better with Linux file
-systems (directory index lookups and `readdir` over hundreds of thousands of entries work poorly).
+Keys under these four prefixes are flat, apart from the module paths below `archive/go/`. There is no
+sharding (not necessary any more with recent providers). The read path is identical whether it is served
+by a bucket's public domain, a static file server, or something local. Sharding is done on the local file
+system side, as that works better with Linux file systems (directory index lookups and `readdir` over
+hundreds of thousands of entries work poorly).
 
 `<set digest>` is the hash of the **sorted set of member digests**, not of the container bytes; so two
 actions with identical outputs share one bundle, a result naming one output under two paths shares it
@@ -133,6 +136,7 @@ action digests, so anything shared would need its own signing rule.
 | Attack | What stops it |
 |---|---|
 | Rewrite a member | every member is checked against its own digest |
+| Rewrite a Go module | `go_fetch` checks it against `go.sum` and fetches it from its origin instead |
 | Change or add members of a bundle | the members must be exactly what the signed result names |
 | Point a result at a different bundle | the pointer is signed, and the bundle name is inside it |
 | Move a valid pointer to another action digest | the action digest is in the signed message |
@@ -141,7 +145,7 @@ action digests, so anything shared would need its own signing rule.
 | Replay an older pointer under its own action | nothing, and nothing needs to: see below |
 | Replay a pointer signed by a key since retired | that key's certificate must be valid now |
 | Copy a pointer from a bucket sharing the CA | nothing: [one CA per bucket](../user/remote-cache.md#the-keys) |
-| Delete anything | nothing. It just costs a rebuild |
+| Delete anything | nothing. It costs a rebuild, or a fetch of a source from its origin |
 | Write a pointer into the local store | it is verified like one from the bucket, on every hit |
 | Rewrite a blob file in the local store | it is hashed against its name on every read |
 | Upload a result to a reader's shim | refused: without a signing key it could never be served |
@@ -155,7 +159,9 @@ The members are also checked to hash to the name the bundle is stored under. Tha
 filed a bundle under the wrong name, not anything an operator could do.
 
 Out of scope: denial of service by an operator who deletes or throttles the bucket, traffic analysis over
-which actions a developer looks up, and a compromised builder.
+which actions a developer looks up, and a compromised builder. An operator who deletes or rewrites an
+object below `archive/` makes the builds that need it fail once its origin is gone. That is denial of
+service too.
 
 ## Bundle granularity
 
@@ -210,6 +216,61 @@ opt into remote caching mostly consist of already compressed rpms, and compressi
 not make enough of a difference yet. If/when compression is desired: zstd inside `pack`/`unpack` is one
 flag and no renames. Separately, the shim advertises no RE-API compressor, which keeps Buck2 on plaintext
 ByteStream and its 4 MB batch default.
+
+## Go modules
+
+`go_fetch` runs `go mod download`, and go checks each module against the project's `go.sum`. A `go.sum`
+entry is a hash over the module's files, and Buck2 can't check the bytes a proxy serves against it (see
+"Go source builds" in [architecture.md](architecture.md)). A Go module therefore can't be a
+`download_file`. The bucket keeps the `.mod` and `.zip` file of each module version below `archive/go/`,
+under its path in the [Go module proxy protocol](https://go.dev/ref/mod#goproxy-protocol), and the shim
+serves the files below `archive/` over plain HTTP on the loopback.
+
+Read path:
+
+- `go_fetch` reads the project's `go.sum` and `GET`s the `.mod` and `.zip` file of each module version
+  that it pins from the shim. A file that the module cache of an incremental fetch contains already is
+  left out.
+- The shim `GET`s the file from below `archive/` in the bucket and returns it. It keeps no copy, so a
+  file that someone deleted or replaced in the bucket takes effect on every machine at once. `go_fetch`
+  runs only when its result is not in the cache, so these requests are rare.
+- `go_fetch` computes the hash of each file and compares it with the `go.sum` entry. It writes each file
+  that matches into a local directory in the proxy layout, with a `.info` file that contains the version.
+- go runs with that directory first in `GOPROXY`, as a `file://` URL, before `proxy.golang.org` and
+  `direct`. go fetches every file that the directory doesn't contain from the next entry, and checks
+  every file against `go.sum` again.
+
+Write path: once `go mod download` succeeded, `go_fetch` `PUT`s each `.mod` and `.zip` file that go
+fetched from elsewhere to the same path on the shim. go checked each of these files against `go.sum`. A
+shim without write access to the bucket refuses the push before it reads the file. A builder's shim
+writes the file to `archive/go/` unless the bucket has it already: a module version never changes. The
+shim checks with a HEAD request first, then writes the file with a conditional PUT. The bucket refuses
+that PUT when another builder wrote the file after the check.
+
+A file from the bucket that doesn't match `go.sum` stays out of the local directory, so go fetches the
+file from `proxy.golang.org` or from the module's repository. On a builder, `go_fetch` then pushes go's
+copy with a flag that makes the shim overwrite the bucket's copy. A rewritten file therefore costs a
+download while its origin still has it, and the next builder that fetches the module repairs the bucket.
+Once the origin dropped the module, the fetch fails until someone restores the object.
+
+`tine buck` gives `go_fetch` the shim's URL in an environment variable, which the box passes through
+without putting it on the command line. A machine without a shared cache therefore builds the same
+action. The kernel picks the port when the shim starts, and the shim reports the URL over its status
+socket. The URL contains a random token, and the shim answers a request without it with a 404. Other
+users on the machine can connect to the port, but can't read the token, so they can neither read the
+modules nor publish files of their own. go never gets the URL, so it doesn't show up in go's errors.
+
+The module cache is the output of `go_fetch`. go doesn't check a `.info` file, and `proxy.golang.org` and the
+module's repository write different commit times and VCS details into it. `go_fetch` rewrites every `.info`
+file to contain only the version, like the `.info` files of the local directory. It also removes the
+repository clones and the checksum database tiles, which the offline build doesn't read. go stores a `.zip`
+file with the bytes it downloaded, and checks only the files in it. A zip that go builds from a repository
+can differ in its bytes from the zip of `proxy.golang.org`. Such a zip changes the digests of the actions
+that read the module cache, but not the binaries they build.
+
+A builder uploads the modules of a `go_fetch` that it runs. A `go_fetch` whose result comes from the
+cache runs nothing, so the modules of a release reach `archive/go/` only once a builder fetches them while
+the release's result is not cached.
 
 ## The local store
 

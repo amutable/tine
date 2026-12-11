@@ -26,7 +26,7 @@ flowchart LR
     subgraph runner["trusted infra builder"]
         run_buck[buck] -->|gRPC| run_shim["shim<br>/var/cache"]
     end
-    bucket[("bucket<br>ac/ bundle/ keys/")]
+    bucket[("bucket<br>ac/ archive/ bundle/ keys/")]
     dev_shim -->|"HTTP, public or read-only key"| bucket
     run_shim -->|"S3, read-write key"| bucket
 ```
@@ -49,7 +49,7 @@ checked out branch must not weaken a configured cache.
 | `object_lifetime` | builder | the bucket's age rule in days, which nothing signed may outlive |
 | `dir` | optional | the local store, `~/.cache/tine/cache` by default |
 | `store_size` | optional | MB of output bytes the store keeps before evicting |
-| `port` | optional | the loopback port the shim serves on, derived from `dir` by default |
+| `port` | optional | the loopback port the shim serves Buck on, derived from `dir` by default |
 | `enabled` | optional | `false` switches the cache off without removing the rest |
 | `unsigned` | local testing | `true` to trust whoever writes the bucket, instead of `authority` |
 | `s3_insecure` | local testing | talk plain HTTP to the S3 endpoint |
@@ -58,7 +58,13 @@ checked out branch must not weaken a configured cache.
 with it. The shim exits after 15 minutes of idleness, but never while a build that registered is still
 running: a single action can take much longer than that, and the lookup after it still has to be
 answered. `tine cache-status` shows what serves the store and what it has been doing; the shim's log is
-under `~/.cache/tine/cache-shim/`.
+under `~/.cache/tine/cache-shim/`. The shim serves the sources in the bucket on a second port, which the
+kernel picks when the shim starts. `tine cache-status` prints that port.
+
+The Go modules that a [Go build](go.md) fetches are cached too. The module fetch reads each module from
+the bucket first, and checks it against the project's `go.sum`. A builder uploads the modules that its Go
+builds fetch from elsewhere. When the result of a module fetch comes from the cache, the fetch doesn't
+run. Its modules then reach the bucket only after the result expired and a builder runs the fetch again.
 
 A changed `port` or `dir` takes effect on the next command: each one runs its own daemon, which
 reads the current configuration.
@@ -89,8 +95,9 @@ revocation: a stolen leaf key otherwise stays valid until its `notAfter`.
 
 ## The bucket
 
-It contains three prefixes: `ac/` for the signed pointers, `bundle/` for the outputs, `keys/` for the
-builders' certificates. Readers need the base URL, builders a key that may write.
+It contains four prefixes: `ac/` for the signed pointers, `bundle/` for the outputs, `archive/` for the
+sources that builds download, `keys/` for the builders' certificates. `archive/go/` contains the modules
+that Go builds fetch. Readers need the base URL, builders a key that may write.
 
 Set an expiry age appropriate for the turnover of your project, over `ac/` and `bundle/` only. The
 builder needs to know that age (`object_lifetime`), so that it stops signing before a result would
@@ -99,13 +106,16 @@ its shim starts and not again, so an age rule deletes it out from under pointers
 every reader refuses them from then on. Certificates are a few hundred bytes and expire by their own
 `notAfter`.
 
+Leave `archive/` out of every age rule. Once the origin of a Go module dropped it, the bucket may contain
+the only copy.
+
 Whatever fronts the bucket may cache `bundle/` freely: those objects are immutable, and a bundle is named by
-its content. It must not cache `ac/` or `keys/`: they are rewritten in place, and it must not cache a 404
-for anything.
+its content. It must not cache `ac/`, `keys/` or `archive/`: they are rewritten in place, and it must not
+cache a 404 for anything.
 
 This was checked with [Cloudflare R2](https://www.cloudflare.com/products/r2/): its `r2.dev` domain caches
 none of these. It is also rate-limited and documented as not for production, so a big deployment needs a
-custom domain with caching left off for those two prefixes.
+custom domain with caching left off for those three prefixes.
 
 The domain should serve every object as `application/octet-stream` with `X-Content-Type-Options:
 nosniff`. The shim never looks at a content type, but whoever holds the write key can store HTML under
@@ -157,9 +167,27 @@ When a build is slower than it should be, read the counters of the machine's shi
   permissions, or the read token.
 - **`bundles gone`**: pointers whose bundle has expired. Check the bucket's age rules if it keeps happening.
 - **`incomplete`**: a result whose outputs could not all be had. Usually `bundles gone` in disguise.
-- **`publish failures`** on a builder: uploads fail and Buck2 only warned. Check the write key and the log.
+- **`publish failures`** on a builder: uploads fail and Buck2 or the Go module fetch only warned. Check the
+  write key and the log.
+- **`go files fetched`**, **`go file misses`**: Go module files the shim read from the bucket, and the ones
+  the bucket does not hold. go fetches a missing file from `proxy.golang.org` instead. Check the builder's
+  `go files published` counter.
+- **`go files too large`**: Go module files larger than `store_size`, which the shim does not read. A
+  builder's shim doesn't publish such a file either, and the module fetch only warns.
 - **`calls refused`**: calls that came without the shim's token. Buck sends the token only when `tine buck`
   runs it. A refused call comes from another program that connected to the shim's port, such as a
   process of another user.
+
+A Go module file in `archive/go/` is named by its module path and version, not by a checksum, so the shim
+can't tell a rewritten one from the real one. The module fetch checks each file against the project's
+`go.sum`, and reports a file that doesn't match:
+
+```
+go-fetch: rsc.io/quote@v1.5.2.zip from the cache shim doesn't match go.sum
+```
+
+go then fetches the module from `proxy.golang.org` or its repository. On a builder, the fetch replaces the
+bad file in `archive/go/`. Once the module is gone from its origin, the fetch fails on every machine until
+the file in `archive/go/` is restored.
 
 A shim that `tine cache-status` finds not running is started by the next build.

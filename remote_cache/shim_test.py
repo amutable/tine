@@ -800,6 +800,19 @@ class TestFilePush(FilesCase):
         self.assertEqual(self.counts.report()["test files published"], 1)
 
 
+# A module path with escaped uppercase letters, which the bucket key keeps.
+GO_ZIP = "github.com/!burnt!sushi/toml/@v/v1.3.2.zip"
+
+
+class TestGoModules(FilesCase):
+    def test_a_module_file_is_served_and_published_below_archive_go(self) -> None:
+        """A builder publishes a module file under its escaped path, and a GET reads it back."""
+        self.assertEqual(self.put(f"go/{GO_ZIP}", b"a module zip"), 204)
+        self.assertEqual((self.served.root / "archive" / "go" / GO_ZIP).read_bytes(), b"a module zip")
+        self.assertEqual(self.get(f"go/{GO_ZIP}"), (200, b"a module zip"))
+        self.assertEqual(self.counts.report()["go files fetched"], 1)
+
+
 class TestProven(unittest.TestCase):
     """The bundle is shown to be exactly what the signed result names before anything reaches the store."""
 
