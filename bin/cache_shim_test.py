@@ -187,25 +187,36 @@ class TestExport(unittest.TestCase):
     def setUp(self) -> None:
         self.enterContext(unittest.mock.patch.dict(os.environ))
 
-    def test_the_token_from_the_report_is_exported(self) -> None:
-        # Buck sends the shim's token with every call, and reads it from the environment.
-        cache_shim.export({"token": "a-token"})
-        self.assertEqual(os.environ.get(cache_shim.TOKEN_ENV), "a-token")
+    def exported(self) -> dict[str, str | None]:
+        return {name: os.environ.get(name) for name in (cache_shim.TOKEN_ENV, cache_shim.FILES_ENV)}
 
-    def test_an_inherited_token_is_replaced(self) -> None:
-        # A token from an outer `tine buck` belongs to another shim. Without a shim, or with one that
-        # reports no token, the token is empty, because Buck fails on an unset variable in a header.
+    def test_the_token_and_the_url_from_the_report_are_exported(self) -> None:
+        # Buck sends the shim's token with every call, and the actions that download sources find the
+        # shim's file server through its URL. The token and the URL come from the shim's report.
+        cache_shim.export({"token": "a-token", "files": "http://127.0.0.1:4242/token"})
+        self.assertEqual(
+            self.exported(),
+            {"TINE_CACHE_TOKEN": "a-token", "TINE_CACHE_FILES": "http://127.0.0.1:4242/token"},
+        )
+
+    def test_inherited_values_are_replaced(self) -> None:
+        # Values from an outer `tine buck` name another shim. Without a shim, or with one that
+        # reports neither value, the token is empty, because Buck fails on an unset variable in a
+        # header, and the URL is not set.
         for report in (None, {}):
             with self.subTest(report=report):
-                os.environ[cache_shim.TOKEN_ENV] = "another-token"
+                os.environ |= {
+                    cache_shim.TOKEN_ENV: "another-token",
+                    cache_shim.FILES_ENV: "http://elsewhere",
+                }
                 cache_shim.export(report)
-                self.assertEqual(os.environ.get(cache_shim.TOKEN_ENV), "")
+                self.assertEqual(self.exported(), {"TINE_CACHE_TOKEN": "", "TINE_CACHE_FILES": None})
 
-    def test_the_token_is_dropped_without_a_shared_cache(self) -> None:
+    def test_both_are_dropped_without_a_shared_cache(self) -> None:
         # A command without a cache configured sends no header and runs no shim.
-        os.environ[cache_shim.TOKEN_ENV] = "another-token"
+        os.environ |= {cache_shim.TOKEN_ENV: "another-token", cache_shim.FILES_ENV: "http://elsewhere"}
         cache_shim.unexport()
-        self.assertNotIn(cache_shim.TOKEN_ENV, os.environ)
+        self.assertEqual(self.exported(), {"TINE_CACHE_TOKEN": None, "TINE_CACHE_FILES": None})
 
 
 class SocketCase(SettingsCase):
