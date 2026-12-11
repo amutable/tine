@@ -590,6 +590,17 @@ class TestLocalSettings(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, rf"{expected} has unknown sections: invalid"):
             tine.project_settings(root)
 
+    def test_github_section_only_in_tine_toml(self) -> None:
+        # tine//github:configure reads [github] from tine.toml only. Check that tine accepts the section
+        # in tine.toml and refuses it in tine.local.toml.
+        root = scratch(self)
+        table = '[github.credentials]\n"https://github.com/acme/firmware" = "FIRMWARE_TOKEN"\n'
+        (root / tine.CONFIG).write_text(table)
+        tine.project_settings(root)
+        (root / tine.LOCAL_SETTINGS).write_text(table)
+        with self.assertRaisesRegex(SystemExit, rf"\[github\] in .*{tine.LOCAL_SETTINGS} belongs in"):
+            tine.project_settings(root)
+
     def test_local_unknown_key(self) -> None:
         root = scratch(self)
         (root / tine.LOCAL_SETTINGS).write_text('[buck2]\nbogus = "local"\n')

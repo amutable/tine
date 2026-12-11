@@ -190,12 +190,38 @@ The command copies tine's own `.github/workflows/bump.yml` into the project, and
 `.github/workflows/refresh-catalog.yml` if `tine.toml` declares a `catalog` cell of its own. Each copy
 starts with an `@generated` line. When `tine bump` moves the tine pin, it rewrites the copies that start
 with that line. It writes no missing workflow, so you can delete a workflow that you don't want. To change
-a copy, for example to add a step that sets up credentials for private repositories, delete its
-`@generated` line first. tine then leaves the file alone, and you update it by hand. `tine//github:configure`
-also leaves alone an existing workflow file without that line, so delete workflows that you copied from
-tine by hand before you run it. The refresh workflow refreshes the `catalog` cell. If the project locks
-boxes in another package, add the package to the `refresh-catalog` command in the copied workflow and
-delete its `@generated` line.
+a copy, delete its `@generated` line first. tine then leaves the file alone, and you update it by hand.
+`tine//github:configure` also leaves alone an existing workflow file without that line, so delete workflows
+that you copied from tine by hand before you run it. The refresh workflow refreshes the `catalog` cell. If
+the project locks boxes in another package, add the package to the `refresh-catalog` command in the copied
+workflow and delete its `@generated` line.
+
+If `tine.lock.json` pins a private git repository by its `repository` URL, the workflows need a token for
+it. Create a token with read access to the contents of that one repository, and store it as a secret of the
+project's `self` environment. `tine//github:configure` limits that environment to the default branch, so a
+workflow on another branch can't read the token.
+
+```sh
+gh secret set FIRMWARE_TOKEN --env self
+```
+
+Then map the repository's URL to the name of the secret in `tine.toml`. The runners only see committed
+files, so tine refuses `[github.credentials]` in `tine.local.toml`:
+
+```toml
+[github.credentials]
+"https://github.com/acme/firmware" = "FIRMWARE_TOKEN"
+```
+
+Write each URL as `tine.lock.json` pins it: `https://`, the host and the repository's path, without a
+trailing `/`. tine refuses a URL with a user name, a query or `%` escapes, and a path with other characters
+than letters, digits and `.-_~`. Before their first `bin/tine` command, the copies tell git to use the token
+for every URL that starts with the repository's URL. If the job can't read the secret, that step fails and
+names the secret. Run `tine//github:configure` again after you change the table. `tine bump` writes the step
+again from the table whenever it moves the tine pin.
+
+A release pin of a private repository still fails, because `tine bump` reads GitHub releases with the token
+of the workflow itself.
 
 A second run keeps the deploy key if the repository still has the key and the `DEPLOY_KEY` secret of the
 `self` environment, and adds a new key otherwise. To replace the key, pass `--rotate-deploy-key`:
