@@ -40,6 +40,10 @@ CLIENTS = "/clients/"
 PORT_BASE = 20480
 PORT_COUNT = 4096
 
+# `tine buck` exports the URL of the shim's file server in FILES_ENV. The actions that download sources
+# read it from their environment.
+FILES_ENV = "TINE_CACHE_FILES"
+
 # `tine buck` exports the shim's token in TOKEN_ENV. Buck substitutes it into the TOKEN_HEADER header
 # of every call, and the shim refuses a call without it. The header name is the same as
 # `shim.TOKEN_HEADER` in remote_cache/shim.py.
@@ -397,18 +401,24 @@ def running(cache: CacheSettings) -> dict[str, object] | None:
 
 
 def export(report: Mapping[str, object] | None) -> None:
-    """Pass the shim's token to Buck through the environment.
+    """Pass the shim's token to Buck and the URL of its file server to the actions through the environment.
 
-    A token inherited from another `tine buck` belongs to the shim of that command, so it is replaced.
+    Variables inherited from another `tine buck` name the shim of that command, so they are replaced.
     Buck fails on a header that names an unset variable, so the token is set even without a shim.
     """
+    os.environ.pop(FILES_ENV, None)
     os.environ[TOKEN_ENV] = ""
-    if report is not None and isinstance(token := report.get("token"), str):
+    if report is None:
+        return
+    if isinstance(token := report.get("token"), str):
         os.environ[TOKEN_ENV] = token
+    if isinstance(url := report.get("files"), str):
+        os.environ[FILES_ENV] = url
 
 
 def unexport() -> None:
-    """Drop the token of another `tine buck` for a command without a shared cache."""
+    """Drop the variables of another `tine buck` for a command without a shared cache."""
+    os.environ.pop(FILES_ENV, None)
     os.environ.pop(TOKEN_ENV, None)
 
 
