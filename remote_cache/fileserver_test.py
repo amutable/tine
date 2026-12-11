@@ -111,3 +111,55 @@ class TestServing(unittest.TestCase):
         self.assertEqual(self.request("PUT", f"{self.prefix}/{FILE}", b"x" * 101), 413)
         self.assertEqual(self.request("PUT", f"{self.prefix}/{FILE}?replace", b"a file"), 204)
         self.assertEqual(files.pushed, {FILE: (b"a file", True)})
+
+
+ZIP = "rsc.io/quote/@v/v1.5.2.zip"
+
+
+class TestModuleFile(unittest.TestCase):
+    def test_the_three_files_of_a_module_version_are_served(self) -> None:
+        """Escaped uppercase letters, pseudo-versions and `+incompatible` are all ordinary module paths."""
+        for path in (
+            "github.com/!burnt!sushi/toml/@v/v1.3.2.info",
+            "golang.org/x/sys/@v/v0.0.0-20240101000000-0123456789ab.mod",
+            "gopkg.in/yaml.v3/@v/v3.0.1.zip",
+            "github.com/docker/docker/@v/v28.0.0+incompatible.zip",
+            "github.com/example/thing/@v/v1.0.0-!r!c1.zip",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(fileserver.module_file(path), path)
+
+    def test_listings_and_other_files_are_not_served(self) -> None:
+        """`go mod download` of pinned versions asks for neither a list nor the latest version."""
+        for path in (
+            "golang.org/x/sys/@v/list",
+            "golang.org/x/sys/@latest",
+            "golang.org/x/sys/@v/v0.1.0.lock",
+            "golang.org/x/sys/@v/v0.1.0.ziphash",
+            "sumdb/sum.golang.org/supported",
+        ):
+            with self.subTest(path=path):
+                self.assertIsNone(fileserver.module_file(path))
+
+    def test_paths_that_could_leave_the_prefix_are_not_served(self) -> None:
+        """The path becomes a bucket key below `go/`, so no element may climb out of it."""
+        for path in (
+            "../ac/@v/v1.0.0.zip",
+            "golang.org/../../ac/@v/v1.0.0.zip",
+            "golang.org/./x/@v/v1.0.0.zip",
+            "/golang.org/x/@v/v1.0.0.zip",
+            "golang.org//x/@v/v1.0.0.zip",
+            "golang.org/x/@v/../v1.0.0.zip",
+            "golang.org/x/@v/v1.0.0/../../a.zip",
+            "golang.org/x\x00/@v/v1.0.0.zip",
+        ):
+            with self.subTest(path=path):
+                self.assertIsNone(fileserver.module_file(path))
+
+    def test_unescaped_uppercase_is_not_served(self) -> None:
+        """go escapes uppercase letters, so an unescaped path is not a module path go asks for."""
+        self.assertIsNone(fileserver.module_file("github.com/BurntSushi/toml/@v/v1.3.2.zip"))
+
+    def test_a_module_file_is_a_key_below_go(self) -> None:
+        """The request path of a module file below the server's URL is its bucket key."""
+        self.assertEqual(fileserver.bucket_key(f"go/{ZIP}"), f"go/{ZIP}")

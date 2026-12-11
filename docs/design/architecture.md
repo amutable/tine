@@ -1170,7 +1170,12 @@ verifier, and the build is two actions so the network stays confined to the firs
    the step below. The driver does reject a `go.sum` missing the module graph's `go.mod` hashes, which is the
    one incompleteness that downloading repairs silently. The output is go's module cache. The `go_workspace`
    action finds the `replace` directives in the `go.mod` itself instead of running `go mod edit -json`,
-   because it runs on the host rather than in the box that provides go.
+   because it runs on the host rather than in the box that provides go. With a [shared
+   cache](../user/remote-cache.md), go asks the cache shim for each module before `proxy.golang.org`, and
+   on a builder the fetch pushes its module cache to the shim afterwards. The shim uploads the modules to
+   the bucket's `go/`, which no age rule covers. A fetch whose result has expired from the cache
+   then still finds its modules after their origin dropped them. See "Go modules" in
+   [remote-cache.md](remote-cache.md).
 2. `go_build` compiles offline. The `cache/download` half of a module cache is exactly the layout a
    module proxy serves, so the driver points `GOPROXY` at it as a `file://` URL and go re-extracts every
    module from it, verifying against `go.sum` a second time (the fetched artifact is never trusted

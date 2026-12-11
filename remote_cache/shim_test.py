@@ -831,6 +831,34 @@ class TestFilePush(FilesCase):
         self.assertEqual(self.served.keys("test"), [])
 
 
+# A module path with escaped uppercase letters, which the bucket key keeps.
+GO_ZIP = "github.com/!burnt!sushi/toml/@v/v1.3.2.zip"
+
+
+class TestGoModules(FilesCase):
+    def test_a_module_file_is_served_and_published_below_go(self) -> None:
+        """A builder publishes a module file under its escaped path, and a GET reads it back."""
+        self.assertEqual(self.put(f"go/{GO_ZIP}", b"a module zip"), 204)
+        self.assertEqual((self.served.root / "go" / GO_ZIP).read_bytes(), b"a module zip")
+        self.assertEqual(self.get(f"go/{GO_ZIP}"), (200, b"a module zip"))
+        self.assertEqual(self.counts.report()["go files fetched"], 1)
+
+    def test_what_is_not_a_module_file_never_reaches_the_bucket(self) -> None:
+        """Listings, the checksum database and paths that leave the prefix are a 404 or refused."""
+        for path in (
+            "github.com/!burnt!sushi/toml/@v/list",
+            "github.com/!burnt!sushi/toml/@latest",
+            "sumdb/sum.golang.org/supported",
+            "github.com/%2e%2e/@v/v1.0.0.zip",
+            "../asset/@v/v1.0.0.zip",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.get(f"go/{path}")[0], 404)
+                self.assertEqual(self.put(f"go/{path}", b"something"), 400)
+        self.assertEqual(self.served.counts, Counter())
+        self.assertEqual(self.served.keys("go"), [])
+
+
 class TestProven(unittest.TestCase):
     """The bundle is shown to be exactly what the signed result names before anything reaches the store."""
 

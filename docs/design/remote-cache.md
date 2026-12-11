@@ -30,11 +30,11 @@ can rebuild and compare.
 thus cannot poison the cache.
 
 **Other users on the machine are not trusted, the user's own processes are.** Every user can connect to
-the shim's loopback port. The shim refuses every gRPC call that doesn't carry its token. It hands the
-token out over its status socket, which only its own user can use, and `tine buck` passes it on in the
-environment. Another user therefore can neither read cached outputs nor make a builder sign and publish
-a result. A process of the shim's own user can read the token, so the build actions a builder runs are
-trusted as much as the builder.
+the shim's loopback ports. The shim refuses every gRPC call that doesn't carry its token, and serves Go
+modules only below a URL that contains a second token. It hands both out over its status socket, which
+only its own user can use, and `tine buck` passes them on in the environment. Another user therefore can
+neither read cached outputs nor make a builder sign and publish a result. A process of the shim's own
+user can read the tokens, so the build actions a builder runs are trusted as much as the builder.
 
 **The local store is trusted no further than the bucket.** Every build machine (of the same user) reaches
 its shim, and the store directory is shared, so both are ways for one build to influence the next one. A
@@ -108,12 +108,15 @@ Two PUTs per cached action, nothing per output. Writes happen via the S3 API wit
 
 - `ac/<action digest>`: the pointers: `signature || { bundle name, result }`
 - `bundle/<set digest>`: the bundles
+- `go/<module>/@v/<version>.<extension>`: the Go modules that `go_fetch` downloads, see "Go
+  modules" below
 - `keys/<key id>`: the certificate of a signing key
 
-Flat keys under these three prefixes, no sharding (not necessary any more with recent providers). The
-read path is identical whether it is served by a bucket's public domain, a static file server, or
-something local. Sharding is done on the local file system side, as that works better with Linux file
-systems (directory index lookups and `readdir` over hundreds of thousands of entries work poorly).
+Keys under these four prefixes are flat, apart from the module paths below `go/`. There is no sharding
+(not necessary any more with recent providers). The read path is identical whether it is served by a
+bucket's public domain, a static file server, or something local. Sharding is done on the local file
+system side, as that works better with Linux file systems (directory index lookups and `readdir` over
+hundreds of thousands of entries work poorly).
 
 `<set digest>` is the hash of the **sorted set of member digests**, not of the container bytes; so two
 actions with identical outputs share one bundle, a result naming one output under two paths shares it
@@ -133,6 +136,7 @@ action digests, so anything shared would need its own signing rule.
 | Attack | What stops it |
 |---|---|
 | Rewrite a member | every member is checked against its own digest |
+| Rewrite a Go module | go checks it against `go.sum`; the fetch runs again without the cache |
 | Change or add members of a bundle | the members must be exactly what the signed result names |
 | Point a result at a different bundle | the pointer is signed, and the bundle name is inside it |
 | Move a valid pointer to another action digest | the action digest is in the signed message |
@@ -211,6 +215,59 @@ not make enough of a difference yet. If/when compression is desired: zstd inside
 flag and no renames. Separately, the shim advertises no RE-API compressor, which keeps Buck2 on plaintext
 ByteStream and its 4 MB batch default.
 
+## Go modules
+
+`go_fetch` runs `go mod download`, and go checks each module against the project's `go.sum`. A `go.sum`
+entry is a hash over the module's files, and Buck2 can't check the bytes a proxy serves against it (see
+"Go source builds" in [architecture.md](architecture.md)). A Go module therefore can't be a
+`download_file`, and the shim looks it up by its module path and version. The shim serves the bucket's
+`go/` prefix over plain HTTP on the loopback, in the layout of the [Go module proxy
+protocol](https://go.dev/ref/mod#goproxy-protocol), and `go_fetch` puts it first in `GOPROXY`, before
+`proxy.golang.org` and `direct`.
+
+Read path:
+
+- go `GET`s `<module>/@v/<version>.info`, `.mod` and `.zip` from the shim, with the module path and
+  version in the protocol's escaped form.
+- The shim `GET`s `go/` followed by the same path from the bucket and returns the file. It keeps
+  no copy, so a file that someone deleted or replaced in the bucket takes effect on every machine at once.
+  `go_fetch` runs only when its result is not in the cache, so these requests are rare.
+- The shim answers 404 for a missing file, a bucket error and every other path, `@v/list` included.
+  A `|` after the shim in `GOPROXY` makes go ask `proxy.golang.org` after any error, so a shim that is
+  gone or broken can't fail the fetch.
+
+Write path: once `go mod download` succeeded, `go_fetch` `PUT`s every `.info`, `.mod` and `.zip` file of
+its module cache to the same paths on the shim. go fetched each file from the shim, from
+`proxy.golang.org` or from the module's repository, and checked it against `go.sum` or the checksum
+database. A shim without write access to the bucket refuses the push before it reads the file. A
+builder's shim writes the file to `go/` unless the bucket has it already: a module version never
+changes. The shim checks with a HEAD request first, then writes the file with a conditional PUT. The
+bucket refuses that PUT when another builder wrote the file after the check. The store remembers which
+files the bucket has, so a push of a known file makes no request.
+A `GET` that finds the file missing drops it from the store, so a deleted file is uploaded again.
+
+`tine buck` gives `go_fetch` the shim's URL in an environment variable, which the box passes through
+without putting it on the command line, so the URL doesn't change the action digest. A machine without
+a shared cache builds the same action. The kernel picks the port when the shim starts, and the shim
+reports the URL over its status socket. The URL contains a random token, and the shim answers a request
+without it with a 404. Other users on the machine can connect to the port, but can't read the token, so
+they can neither read the modules nor publish files of their own.
+
+The path is not a hash, so the shim can't check what the bucket returns, and serves it as it is. go
+checks it: a rewritten `.mod` or `.zip` fails `go mod download` with a checksum mismatch, and go doesn't
+ask the next `GOPROXY` entry. `go_fetch` then runs `go mod download` again without the shim. On a
+builder it pushes with a flag that makes the shim read the bucket's copy of each file, and replace the
+copy when its bytes differ. A rewritten file therefore costs a second download while its origin still
+has it, and the next builder that fetches the module repairs the bucket. Once the origin dropped the
+module, the fetch fails until someone restores the object. The `.info` file contains the version and its
+commit time, which `go.sum` doesn't cover. go puts neither into a binary. Whoever holds the write key can
+make the Go builds of a module fail once its origin is gone, as they can by deleting objects. They can't
+change what those builds produce.
+
+A builder uploads the modules of a `go_fetch` that it runs. A `go_fetch` whose result comes from the
+cache runs nothing, so the modules of a release reach `go/` only once a builder fetches them while
+the release's result is not cached.
+
 ## The local store
 
 Buck2 asks for outputs one **blob** at a time, the bytes of a single output under its digest, often in a
@@ -223,9 +280,9 @@ documentation](../user/remote-cache.md#the-local-store).
 
 Output bytes are files. Bounded by size and evicted least recently used. Losing one costs a bundle fetch.
 
-Everything else is a row in SQLite: pointers, and which bundle carried an output. They are bounded by
-count and outlive the bytes they describe, so an evicted output can be fetched again from its bundle when
-Buck2 asks for it by digest.
+Everything else is a row in SQLite: pointers, which bundle carried an output, and which Go module files
+the bucket has. They are bounded by count and outlive the bytes they describe, so an evicted output can be
+fetched again from its bundle when Buck2 asks for it by digest.
 
 The store holds nothing it would not accept from the bucket. A pointer is kept as the signed bytes the
 bucket held and is verified on every hit, the leaf certificates are stored, and a blob is verified on

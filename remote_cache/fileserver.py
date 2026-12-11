@@ -7,6 +7,11 @@ A `GET` of `<prefix>/<path>` below the server's URL returns the bucket object of
 lists the prefixes, and the server answers 404 for every path that it doesn't serve. A `PUT` of the same
 path gives the shim a file that the action verified. The shim publishes the file to the bucket.
 
+`go_fetch` puts `<URL>/go` first in GOPROXY. go asks each GOPROXY entry in turn for
+`<module>/@v/<version>.info`, `.mod` and `.zip`. Module paths and versions arrive in the proxy protocol's
+escaped form, an uppercase letter written as `!` and its lowercase. They stay in that form: it is also
+how they are named in the bucket.
+
 Every other user on the machine can connect to the port. The URL starts with a random token. `tine`
 passes the URL to the actions in their environment, and a request without the token gets a 404. Another
 user can't read the environment of our processes, so they can't read our files or publish files of their
@@ -15,6 +20,7 @@ own.
 
 import http.server
 import logging
+import re
 import secrets
 import threading
 import urllib.parse
@@ -30,9 +36,33 @@ REPLACE = "replace"
 # The server reads a refused body `CHUNK` bytes at a time, so that a large body doesn't fill memory.
 CHUNK = 1 << 20
 
+EXTENSIONS = frozenset({"info", "mod", "zip"})
+
+# `_ELEMENT` matches one element of an escaped module path. go refuses an element that starts with a
+# dot. The pattern refuses it too, which keeps `.` and `..` out of the bucket key.
+_ELEMENT = re.compile(r"[a-z0-9!_~+-][a-z0-9!._~+-]*")
+# `_VERSION` matches an escaped semantic version, including pseudo-versions and `+incompatible`.
+_VERSION = re.compile(r"v[a-z0-9!._+-]+")
+
+
+def module_file(path: str) -> str | None:
+    """The `<module>/@v/<version>.<extension>` that a request path below `go/` names, or None.
+
+    None for `@v/list`, `@latest` and anything else that is not one of the three files of one
+    module version. `go mod download` of the versions that go.sum pins never asks for those.
+    """
+    module, separator, name = path.partition("/@v/")
+    version, _, extension = name.rpartition(".")
+    if not separator or extension not in EXTENSIONS or not _VERSION.fullmatch(version):
+        return None
+    if not all(_ELEMENT.fullmatch(element) for element in module.split("/")):
+        return None
+    return path
+
+
 # `PREFIXES` maps each prefix that the server serves to the function that checks a path below it. The
 # bucket's age rule must leave every prefix out.
-PREFIXES: dict[str, Callable[[str], str | None]] = {}
+PREFIXES: dict[str, Callable[[str], str | None]] = {"go": module_file}
 
 
 def bucket_key(path: str) -> str | None:

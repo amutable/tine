@@ -15,19 +15,34 @@ The go.sum's h1: hashes are dirhashes over a module's contents, not hashes of th
 serves, which is why Buck cannot check them and go has to. The project's go.mod and the go.mod of
 each module it replaces with a directory determine the build list, so no Go source file enters
 this action. The resulting module cache doubles as the file:// proxy the offline build reads.
+
+With a shared cache, go asks the cache shim for the modules first, and the fetch pushes the module cache
+to the shim afterwards. A builder's shim publishes it, so that the modules stay available after their
+origin dropped them.
 """
 
 import filecmp
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TypedDict
 
 import specs
 import toolchain
 from util import fail
+
+import fileclient
+
+# go's upstream default GOPROXY, which is where the modules come from without the shim.
+UPSTREAM = "https://proxy.golang.org,direct"
+
+# A module proxy serves the `.info`, `.mod` and `.zip` file of each module version. The module cache
+# contains them under the same paths.
+MODULE_FILES = (".info", ".mod", ".zip")
 
 
 class Spec(TypedDict):
@@ -62,6 +77,39 @@ def stage(spec: Spec, tree: Path) -> Path:
     return module
 
 
+def goproxy(shim: str | None) -> str:
+    """The GOPROXY list, with the shim first when there is one.
+
+    A `|` after the shim makes go ask the next entry after any error, not only after a 404. A shim
+    that is gone or broken then can't fail the fetch.
+    """
+    return UPSTREAM if shim is None else f"{shim}|{UPSTREAM}"
+
+
+def module_files(download: Path) -> Iterator[tuple[str, Path]]:
+    """Each `.info`, `.mod` and `.zip` file below `download`, under its path in the proxy protocol.
+
+    The `sumdb` directory and go's lock and hash files are left out: the shim doesn't serve them.
+    """
+    for path in sorted(download.glob("**/@v/*")):
+        if path.suffix in MODULE_FILES and path.is_file():
+            yield path.relative_to(download).as_posix(), path
+
+
+def push(shim: str, download: Path, replace: bool) -> None:
+    """Hand every module file below `download` to the shim, which publishes it to the bucket.
+
+    go checked each file against go.sum or the checksum database when it downloaded it. A failure
+    is reported and leaves the fetch alone: the build has its modules either way.
+
+    `replace` makes the shim replace the bucket's copy of a file when its bytes differ.
+    """
+    with fileclient.Connection(shim, "go-fetch") as connection:
+        for path, file in module_files(download):
+            if not connection.push(path, file.read_bytes(), replace):
+                return
+
+
 def main(argv: list[str] | None = None) -> None:
     spec = specs.parse(Spec, "go-fetch", argv)
     # The sandbox points TMPDIR at /var/tmp, which it backs with the action's scratch space.
@@ -73,33 +121,47 @@ def main(argv: list[str] | None = None) -> None:
     env = dict(os.environ)
     if spec["toolchain"] is not None:
         env |= toolchain.env(Path(spec["toolchain"]), env)
-    subprocess.run(
-        ["go", "mod", "download"],
-        check=True,
-        cwd=module,
-        env=env
-        | {
-            "GOCACHE": str(scratch / "gocache"),
-            # Only the user's env file, never $GOROOT/go.env, which is why everything this action
-            # depends on is spelled out below instead of left to the box's go.
-            "GOENV": "off",
-            # The cache below is a declared output, Buck has to be able to delete and write it
-            "GOFLAGS": "-modcacherw",
-            "GOMODCACHE": str(module_cache_dir),
-            # Where the modules come from and what vouches for the ones go.sum does not pin. Both
-            # are go's upstream defaults, but a distribution is free to patch them: Fedora shipped
-            # `direct` with no checksum database for a while, which would have made this action
-            # trust whatever a repository served.
-            "GOPROXY": "https://proxy.golang.org,direct",
-            "GOSUMDB": "sum.golang.org",
-            # With GOTOOLCHAIN=local, go never downloads the toolchain that a go.mod names in its go
-            # or toolchain line.
-            "GOTOOLCHAIN": "local",
-            # This action stages only go.mod and go.sum files, so a go.work in a parent directory
-            # comes from outside the checkout. Without GOWORK=off, go would resolve modules with it.
-            "GOWORK": "off",
-        },
-    )
+    env |= {
+        "GOCACHE": str(scratch / "gocache"),
+        # Only the user's env file, never $GOROOT/go.env, which is why everything this action
+        # depends on is spelled out below instead of left to the box's go.
+        "GOENV": "off",
+        # The cache below is a declared output, Buck has to be able to delete and write it
+        "GOFLAGS": "-modcacherw",
+        "GOMODCACHE": str(module_cache_dir),
+        # What vouches for the modules that go.sum does not pin. This and UPSTREAM are go's
+        # upstream defaults, but a distribution is free to patch them: Fedora shipped `direct`
+        # with no checksum database for a while, which would have made this action trust
+        # whatever a repository served.
+        "GOSUMDB": "sum.golang.org",
+        # With GOTOOLCHAIN=local, go never downloads the toolchain that a go.mod names in its go
+        # or toolchain line.
+        "GOTOOLCHAIN": "local",
+        # This action stages only go.mod and go.sum files, so a go.work in a parent directory
+        # comes from outside the checkout. Without GOWORK=off, go would resolve modules with it.
+        "GOWORK": "off",
+    }
+
+    def download(proxy: str) -> bool:
+        return (
+            subprocess.run(["go", "mod", "download"], cwd=module, env=env | {"GOPROXY": proxy}).returncode
+            == 0
+        )
+
+    # The box passes TINE_CACHE_FILES in without putting it on the command line, so it doesn't change the
+    # action digest.
+    shim = fileclient.url("go")
+    replace = False
+    if not download(goproxy(shim)):
+        if shim is None:
+            fail("go-fetch: go mod download failed")
+        # go refuses a module file that doesn't match go.sum, and doesn't ask the next GOPROXY entry
+        # then. A bad file in the cache bucket would fail every fetch of that module, so go fetches
+        # again without the shim, and the push replaces the bucket's copies that differ.
+        print("go-fetch: go mod download failed with the cache shim; trying without it", file=sys.stderr)
+        if not download(UPSTREAM):
+            fail("go-fetch: go mod download failed")
+        replace = True
 
     # Downloading does not extend go.sum, but repairing a go.mod that disagrees with it writes the
     # module graph's go.mod hashes into the staged go.sum on the way. So a go.sum that comes back
@@ -109,6 +171,9 @@ def main(argv: list[str] | None = None) -> None:
             "go-fetch: go.sum is missing go.mod hashes of the module graph; "
             "run `go mod tidy` and commit the result"
         )
+
+    if shim is not None:
+        push(shim, module_cache_dir / "cache" / "download", replace)
 
 
 if __name__ == "__main__":

@@ -107,6 +107,12 @@ class Seaweed:
                 time.sleep(0.3)
         raise AssertionError(f"{url} never answered; see {self.log}")
 
+    def expire(self, prefix: str) -> None:
+        """Delete every object below `prefix`, like a bucket's age rule once they are old enough."""
+        url = f"{self.read_url}/{prefix}/?recursive=true&ignoreRecursiveError=true"
+        with urllib.request.urlopen(urllib.request.Request(url, method="DELETE"), timeout=30):
+            pass
+
     def close(self) -> None:
         # weed keeps running for more than a minute after SIGTERM, because its filer retries a
         # metadata write that fails once the volume server has stopped. The caller removes the

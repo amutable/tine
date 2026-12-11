@@ -13,6 +13,9 @@ builder, then cleans, stops the shim, drops its store, and builds again as a rea
 
 One example per supported component type (see SERVED), each checked through `what-ran`.
 
+Last, `ac/` and `bundle/` are deleted, as the bucket's age rule does, and a reader builds the Go
+example again. Its module fetch then runs, and has to get every module from `go/`.
+
 Runs in a dedicated isolation dir, to avoid messing up the developer's own build state.
 """
 
@@ -26,6 +29,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Mapping
 from contextlib import ExitStack
 from pathlib import Path
@@ -43,6 +48,15 @@ SERVED = {
     "tine//examples/image-rust-project:hello": ("cargo_build",),
     "tine//examples/package/rpm:hello-tree": ("rpmbuild",),
 }
+# The Go example whose module fetch the expired build runs again, and the module versions its go.sum
+# pins, each under its path in the Go module proxy protocol.
+GO_EXAMPLE = "tine//examples/image-go-project:hello"
+GO_MODULES = (
+    "golang.org/x/text/@v/v0.0.0-20170915032832-14c0d48ead0c",
+    "rsc.io/quote/@v/v1.5.2",
+    "rsc.io/sampler/@v/v1.3.0",
+)
+GO_FILES = [f"{module}.{extension}" for module in GO_MODULES for extension in ("info", "mod", "zip")]
 # `<target> (<configuration>) (<category>)`, as `what-ran` names an action.
 ACTION = re.compile(r"(?P<target>\S+) \(\S+\) \((?P<category>\w+)\)")
 ISOLATION = "cache-roundtrip"
@@ -86,6 +100,7 @@ class RoundTrip:
 
     def __init__(self, root: Path, scratch: Path, weed: seaweed.Seaweed) -> None:
         self.root = root
+        self.weed = weed
         self.reader: dict[str, object] = {
             "read_url": weed.read_url,
             "authority": [str(scratch / "ca.pem")],
@@ -134,11 +149,21 @@ class RoundTrip:
             fail(f"tine buck {' '.join(arguments)} exited with {proc.returncode}")
         return proc.stdout
 
-    def build(self) -> None:
-        """Build every target named in SERVED."""
+    def build(self, *targets: str) -> None:
+        """Build `targets`, or every target named in SERVED."""
         # The Go and Rust examples build once per distribution. Without a chosen distribution, Buck
         # finds the examples incompatible and fails the build.
-        self.tine("build", "-c", "tine.distribution=fedora", *SERVED)
+        self.tine("build", "-c", "tine.distribution=fedora", *(targets or SERVED))
+
+    def check_go_modules(self) -> None:
+        """Fail unless the bucket contains every file in GO_FILES under `go/`."""
+        for path in GO_FILES:
+            url = f"{self.weed.read_url}/go/{path}"
+            try:
+                with urllib.request.urlopen(url):
+                    pass
+            except urllib.error.HTTPError as e:
+                fail(f"the bucket has no Go module file {path}: {url} answered {e.code}")
 
     def check_uploads(self, allowed: bool) -> None:
         """Fail unless Buck's executor offers uploads exactly when the shim takes them.
@@ -174,12 +199,16 @@ class RoundTrip:
         if wrong:
             fail(f"expected {expected} for each of: {', '.join(wrong)}")
 
-    def report(self) -> None:
-        """Print the shim's counters and fail on the ones a healthy round trip never touches."""
+    def counts(self) -> dict[str, int]:
+        """The counters of the shim that serves the store."""
         report = cache_shim.ask(self.cache.dir)
         if report is None:
             fail(f"nothing serves {self.cache.dir} after a build that needed it")
-        counts = cast(dict[str, int], report["counts"])
+        return cast(dict[str, int], report["counts"])
+
+    def report(self) -> None:
+        """Print the shim's counters and fail on the ones a healthy round trip never touches."""
+        counts = self.counts()
         print(f"shim counters: {counts}", file=sys.stderr, flush=True)
         if noisy := [f"{what} {counts[what]}" for what in QUIET if counts.get(what)]:
             fail(f"the shim reports trouble: {', '.join(noisy)}; see {cache_shim.log_path(self.cache)}")
@@ -229,6 +258,7 @@ def main() -> None:
         run.build()
         run.check_served("Local")
         run.check_uploads(True)
+        run.check_go_modules()
         run.report()
 
         print("=== warm build: a cleaned checkout, a reader shim, an empty store", file=sys.stderr)
@@ -240,7 +270,24 @@ def main() -> None:
         run.check_served("Cache")
         run.check_uploads(False)
         run.report()
-        print("=== every result named in SERVED came back out of the bucket", file=sys.stderr)
+
+        print("=== expired build: no results in the bucket, a reader shim, an empty store", file=sys.stderr)
+        run.tine("clean")
+        run.stop_shim()
+        shutil.rmtree(run.cache.dir)
+        weed.expire("ac")
+        weed.expire("bundle")
+        run.build(GO_EXAMPLE)
+        if (ran := run.executors().get((GO_EXAMPLE, "go_fetch"))) != "Local":
+            fail(f"the module fetch of {GO_EXAMPLE} came from {ran}, not from running it")
+        counts = run.counts()
+        if counts.get("go files fetched") != len(GO_FILES) or counts.get("go file misses"):
+            fail(f"the module fetch did not get every module file from the bucket: {counts}")
+        run.report()
+        print(
+            "=== every result named in SERVED and every Go module came back out of the bucket",
+            file=sys.stderr,
+        )
 
 
 if __name__ == "__main__":

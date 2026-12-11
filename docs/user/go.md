@@ -355,7 +355,11 @@ How the modules are pinned, fetched and verified is described under "Go source b
   build instead of quietly resolving something else; `go mod tidy` and commit the result.
 - **The fetch is a network action**, one of the few build steps that reach out at all. It declares its own
   `GOPROXY` (`proxy.golang.org`, then `direct`) and checksum database rather than taking the box's,
-  which a distribution patches.
+  which a distribution patches. With a [shared cache](remote-cache.md), the cache shim comes first in
+  `GOPROXY`, and a builder uploads every module it fetched to the bucket. The project then still builds
+  after a module is gone from `proxy.golang.org` and from its repository. The builder uploads private
+  modules too. A fetch whose result comes from the cache uploads nothing, see [the shared
+  cache](remote-cache.md).
 - **A local `go build` in the checkout wants `-o`.** A bare one writes its binary into the current
   directory. Since `src` is an action input, use `-o` to place that binary outside the source directory.
 - **A checkout is not the only way in.** The module is found in the built sources rather than at parse
