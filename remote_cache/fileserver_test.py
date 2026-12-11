@@ -5,6 +5,7 @@
 
 import http.client
 import re
+import socket
 import unittest
 import urllib.parse
 from typing import override
@@ -38,10 +39,18 @@ class TestBucketKey(unittest.TestCase):
 
 
 class Stub:
-    """Files that contain one file."""
+    """Files that contain one file and record what is pushed."""
+
+    def __init__(self, publishing: bool = True) -> None:
+        self.max_bytes = 100
+        self.publishing = publishing
+        self.pushed: dict[str, tuple[bytes, bool]] = {}
 
     def get(self, key: str) -> bytes | None:
         return b"a file" if key == FILE else None
+
+    def push(self, key: str, data: bytes, replace: bool) -> None:
+        self.pushed[key] = (data, replace)
 
 
 class TestServing(unittest.TestCase):
@@ -63,8 +72,42 @@ class TestServing(unittest.TestCase):
         return response.status
 
     def test_a_request_without_the_token_is_a_404(self) -> None:
-        # Another user can connect to the port, but doesn't know the token. The server answers a GET
-        # of a valid path without the token with a 404.
-        self.serve(Stub())
+        # Another user can connect to the port, but doesn't know the token. The server refuses a GET
+        # and a PUT of a valid path without the token, and pushes nothing.
+        files = Stub()
+        self.serve(files)
         self.assertEqual(self.request("GET", f"{self.prefix}/{FILE}"), 200)
         self.assertEqual(self.request("GET", f"/{FILE}"), 404)
+        self.assertEqual(self.request("PUT", f"/{FILE}", b"something"), 400)
+        self.assertEqual(files.pushed, {})
+
+    def test_a_truncated_body_is_never_pushed(self) -> None:
+        # A client that dies partway through a PUT leaves a short body. The server must not hand it on,
+        # or the bucket would keep a truncated file for good.
+        files = Stub()
+        self.serve(files)
+        with socket.create_connection(self.address) as client:
+            client.sendall(
+                f"PUT {self.prefix}/{FILE} HTTP/1.1\r\nHost: x\r\nContent-Length: 50\r\n\r\n".encode()
+                + b"x" * 10
+            )
+            client.shutdown(socket.SHUT_WR)
+            self.assertEqual(client.recv(1024), b"")
+        self.assertEqual(files.pushed, {})
+
+    def test_a_shim_that_does_not_publish_refuses_before_the_body(self) -> None:
+        # A reader's server answers 403 without waiting for a body it would throw away.
+        self.serve(Stub(publishing=False))
+        with socket.create_connection(self.address, timeout=30) as client:
+            client.sendall(
+                f"PUT {self.prefix}/{FILE} HTTP/1.1\r\nHost: x\r\nContent-Length: 90\r\n\r\n".encode()
+            )
+            self.assertTrue(client.recv(1024).startswith(b"HTTP/1.1 403"))
+
+    def test_a_body_over_the_limit_is_refused_and_the_connection_kept(self) -> None:
+        # `go_fetch` pushes over one connection, so a refused file must not stop the files after it.
+        files = Stub()
+        self.serve(files)
+        self.assertEqual(self.request("PUT", f"{self.prefix}/{FILE}", b"x" * 101), 413)
+        self.assertEqual(self.request("PUT", f"{self.prefix}/{FILE}?replace", b"a file"), 204)
+        self.assertEqual(files.pushed, {FILE: (b"a file", True)})

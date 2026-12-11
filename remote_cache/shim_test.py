@@ -690,9 +690,10 @@ class FilesCase(BucketCase):
         self.enterContext(mock.patch.dict(fileserver.PREFIXES, {"test": plain_name}))
         self.files_url = self.serve_files()
 
-    def serve_files(self) -> str:
-        """Serve the current store and the bucket, and return the URL."""
-        files = shim.BucketFiles(shim.Local(self.store, self.a_bucket(), self.counts))
+    def serve_files(self, writing: bool = True) -> str:
+        """Serve the current store and the bucket, written to only if `writing`, and return the URL."""
+        served = bucket.Bucket(bucket.Reader(self.served.url), self.served if writing else None)
+        files = shim.BucketFiles(shim.Local(self.store, served, self.counts))
         return self.enterContext(fileserver.serving(files, self.activity.touch))
 
     def get(self, path: str) -> tuple[int, bytes]:
@@ -703,6 +704,16 @@ class FilesCase(BucketCase):
         except urllib.error.HTTPError as error:
             with error:
                 return error.code, error.read()
+
+    def put(self, path: str, data: bytes, query: str = "") -> int:
+        """The status of a PUT below the server's URL."""
+        request = urllib.request.Request(f"{self.files_url}/{path}{query}", data=data, method="PUT")
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return cast(int, response.status)
+        except urllib.error.HTTPError as error:
+            with error:
+                return error.code
 
 
 class TestBucketFiles(FilesCase):
@@ -746,6 +757,78 @@ class TestBucketFiles(FilesCase):
         before = self.activity.last
         self.get(FILE)
         self.assertGreater(self.activity.last, before)
+
+
+class TestFilePush(FilesCase):
+    def test_a_pushed_file_reaches_another_machine(self) -> None:
+        """A builder publishes the file, and a shim with an empty store reads it from the bucket."""
+        self.assertEqual(self.put(FILE, b"a file"), 204)
+        self.assertEqual((self.served.root / FILE).read_bytes(), b"a file")
+        self.assertEqual(self.counts.report()["test files published"], 1)
+        self.start_shim()
+        self.files_url = self.serve_files(writing=False)
+        self.assertEqual(self.get(FILE), (200, b"a file"))
+
+    def test_a_second_push_makes_no_bucket_request(self) -> None:
+        """An action can push the same files on every run, and the store remembers what is published."""
+        self.put(FILE, b"a file")
+        with (
+            mock.patch.object(self.served, "exists", side_effect=AssertionError("checked")),
+            mock.patch.object(self.served, "create", side_effect=AssertionError("uploaded again")),
+        ):
+            self.assertEqual(self.put(FILE, b"a file"), 204)
+
+    def test_a_file_in_the_bucket_is_not_uploaded(self) -> None:
+        """The name of a file fixes what it contains, so a file that another builder published is kept."""
+        self.served.put(FILE, b"a file")
+        with mock.patch.object(self.served, "create", side_effect=AssertionError("uploaded again")):
+            self.assertEqual(self.put(FILE, b"a file"), 204)
+        self.assertNotIn("test files published", self.counts.report())
+
+    def test_a_file_that_another_builder_publishes_first_is_kept(self) -> None:
+        """Another builder can publish a file after the check. The bucket then keeps that builder's copy."""
+        self.served.put(FILE, b"another builder's file")
+        with mock.patch.object(self.served, "exists", return_value=False):
+            self.assertEqual(self.put(FILE, b"a file"), 204)
+        self.assertEqual((self.served.root / FILE).read_bytes(), b"another builder's file")
+        self.assertNotIn("test files published", self.counts.report())
+
+    def test_a_deleted_file_is_published_again(self) -> None:
+        """After someone deletes a bad object, the GET that misses it makes the next push upload it."""
+        self.put(FILE, b"a file")
+        (self.served.root / FILE).unlink()
+        self.assertEqual(self.get(FILE)[0], 404)
+        self.assertEqual(self.put(FILE, b"a file"), 204)
+        self.assertEqual((self.served.root / FILE).read_bytes(), b"a file")
+
+    def test_a_replacing_push_uploads_only_other_bytes(self) -> None:
+        """An action replaces the bucket's copy after it refused it, and leaves a matching copy alone."""
+        self.served.put(FILE, b"a bad file")
+        self.assertEqual(self.put(FILE, b"a file", "?replace"), 204)
+        self.assertEqual((self.served.root / FILE).read_bytes(), b"a file")
+        with mock.patch.object(self.served, "put", side_effect=AssertionError("uploaded again")):
+            self.assertEqual(self.put(FILE, b"a file", "?replace"), 204)
+
+    def test_a_shim_without_a_writer_refuses_a_push(self) -> None:
+        """A reader can't publish, so it refuses the push, and keeps no row that a builder would trust."""
+        self.files_url = self.serve_files(writing=False)
+        self.assertEqual(self.put(FILE, b"a file"), 403)
+        self.assertFalse(self.store.knows_file(FILE))
+
+    def test_a_failed_publish_is_counted_and_tried_again(self) -> None:
+        """The store keeps no row for a file that did not reach the bucket, so the next push uploads it."""
+        with mock.patch.object(self.served, "create", side_effect=urllib.error.URLError("refused")):
+            self.assertEqual(self.put(FILE, b"a file"), 502)
+        self.assertEqual(self.counts.report()["publish failures"], 1)
+        self.assertEqual(self.put(FILE, b"a file"), 204)
+        self.assertEqual(self.counts.report()["test files published"], 1)
+
+    def test_what_the_server_does_not_serve_is_refused(self) -> None:
+        """A push is kept only under a path that the prefix's check accepts."""
+        for path in ("ac/a-file", "test/a/file", "test/%2e%2e"):
+            with self.subTest(path=path):
+                self.assertEqual(self.put(path, b"something"), 400)
+        self.assertEqual(self.served.keys("test"), [])
 
 
 class TestProven(unittest.TestCase):

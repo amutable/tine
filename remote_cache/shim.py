@@ -718,7 +718,7 @@ class ByteStream:
 
 
 class BucketFiles:
-    """Read the bucket objects that the file server serves.
+    """Read and publish the bucket objects that the file server serves.
 
     A file is found by a name that is not a hash, so the shim cannot check what the bucket returns. The
     action that reads the file checks it. A rewritten file then fails the action and doesn't change the
@@ -727,10 +727,17 @@ class BucketFiles:
     The shim keeps no copy of a file and reads the bucket on every request. A file that someone
     deleted or replaced in the bucket then takes effect on every machine at once. The actions that
     read files run only when their result is not in the cache, so the requests are rare.
+
+    A builder publishes every file that an action pushes after it verified the file, so that readers
+    find the file even after its origin has dropped it.
     """
 
     def __init__(self, local: Local) -> None:
         self.local = local
+        self.store = local.store
+        self.max_bytes = local.store.max_bytes
+        self.writer = local.bucket.writer if local.bucket is not None else None
+        self.publishing = self.writer is not None
 
     def get(self, key: str) -> bytes | None:
         """The object `key`, or None. The counters are named after the key's prefix."""
@@ -738,9 +745,47 @@ class BucketFiles:
             return None
         prefix = key.partition("/")[0]
         data = self.local.get(key, key, f"{prefix} file misses", f"{prefix} files too large")
-        if data is not None:
-            self.local.counts.add(f"{prefix} files fetched")
+        if data is None:
+            # Someone may have deleted a bad object. The next push of the file has to upload it again.
+            self.store.forget_file(key)
+            return None
+        self.store.remember_file(key)
+        self.local.counts.add(f"{prefix} files fetched")
         return data
+
+    def push(self, key: str, data: bytes, replace: bool) -> None:
+        """Publish a file that an action downloaded to `key`, unless the bucket has it.
+
+        An action can push every file it has on every run. A file that the store remembers is in the
+        bucket already, so a push of it makes no request.
+
+        An action sets `replace` after it refused a file from the shim and fetched it again from
+        upstream. Then the bucket's copy is read, and replaced when its bytes differ.
+        """
+        assert self.writer is not None, "the file server refuses a push when the shim does not publish"
+        if not replace and self.store.knows_file(key):
+            return
+        prefix = key.partition("/")[0]
+        published = False
+        try:
+            if replace:
+                assert self.local.bucket is not None
+                upload = self.local.bucket.reader.get(key, self.max_bytes) != data
+                if upload:
+                    self.writer.put(key, data)
+            else:
+                # The name of a file fixes what the file contains, so an object that is there already is
+                # kept.
+                upload = not self.writer.exists(key) and self.writer.create(key, data)
+            if upload:
+                self.local.counts.add(f"{prefix} files published")
+                log.info("published %s", key)
+            published = True
+        finally:
+            # Counted like a result that failed to publish, and for the same reason.
+            if not published:
+                self.local.counts.add("publish failures")
+        self.store.remember_file(key)
 
 
 def _serialize(message: reapi.Wireable) -> bytes:
