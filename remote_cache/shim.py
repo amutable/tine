@@ -4,7 +4,8 @@
 """A build cache for Buck2.
 
 Serves the cache half of the Bazel Remote Execution API: action results and the blobs they name.
-See docs/design/architecture.md.
+Serves bucket objects over HTTP too, for the actions that download sources. See
+docs/design/remote-cache.md.
 
 Buck2 calls nine methods. It never asks to execute anything, so there is no Execution service.
 """
@@ -21,6 +22,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent import futures
@@ -33,6 +35,7 @@ import grpc
 from cryptography.exceptions import UnsupportedAlgorithm
 
 import bundle
+import fileserver
 import reapi
 import signing
 import wire
@@ -714,6 +717,77 @@ class ByteStream:
         abort(context, grpc.StatusCode.UNIMPLEMENTED, "write status is not tracked")
 
 
+class BucketFiles:
+    """Read and publish the bucket objects that the file server serves.
+
+    A file is found by a name that is not a hash, so the shim cannot check what the bucket returns. The
+    action that reads the file checks it. A rewritten file then fails the action and doesn't change the
+    build.
+
+    The shim keeps no copy of a file and reads the bucket on every request. A file that someone
+    deleted or replaced in the bucket then takes effect on every machine at once. The actions that
+    read files run only when their result is not in the cache, so the requests are rare.
+
+    A builder publishes every file that an action pushes after it verified the file, so that readers
+    find the file even after its origin has dropped it.
+    """
+
+    def __init__(self, local: Local) -> None:
+        self.local = local
+        self.store = local.store
+        self.max_bytes = local.store.max_bytes
+        self.writer = local.bucket.writer if local.bucket is not None else None
+        self.publishing = self.writer is not None
+
+    def get(self, key: str) -> bytes | None:
+        """The object `key`, or None. The counters are named after the key's prefix."""
+        if self.local.bucket is None:
+            return None
+        prefix = key.partition("/")[0]
+        data = self.local.get(key, key, f"{prefix} file misses", f"{prefix} files too large")
+        if data is None:
+            # Someone may have deleted a bad object. The next push of the file has to upload it again.
+            self.store.forget_file(key)
+            return None
+        self.store.remember_file(key)
+        self.local.counts.add(f"{prefix} files fetched")
+        return data
+
+    def push(self, key: str, data: bytes, replace: bool) -> None:
+        """Publish a file that an action downloaded to `key`, unless the bucket has it.
+
+        An action can push every file it has on every run. A file that the store remembers is in the
+        bucket already, so a push of it makes no request.
+
+        An action sets `replace` after it refused a file from the shim and fetched it again from
+        upstream. Then the bucket's copy is read, and replaced when its bytes differ.
+        """
+        assert self.writer is not None, "the file server refuses a push when the shim does not publish"
+        if not replace and self.store.knows_file(key):
+            return
+        prefix = key.partition("/")[0]
+        published = False
+        try:
+            if replace:
+                assert self.local.bucket is not None
+                upload = self.local.bucket.reader.get(key, self.max_bytes) != data
+                if upload:
+                    self.writer.put(key, data)
+            else:
+                # The name of a file fixes what the file contains, so an object that is there already is
+                # kept.
+                upload = not self.writer.exists(key) and self.writer.create(key, data)
+            if upload:
+                self.local.counts.add(f"{prefix} files published")
+                log.info("published %s", key)
+            published = True
+        finally:
+            # Counted like a result that failed to publish, and for the same reason.
+            if not published:
+                self.local.counts.add("publish failures")
+        self.store.remember_file(key)
+
+
 def _serialize(message: reapi.Wireable) -> bytes:
     return message.to_bytes()
 
@@ -826,13 +900,17 @@ class Activity(grpc.ServerInterceptor):
             self._building = {pid for pid in self._building if alive(pid)}
             return len(self._building)
 
+    def touch(self) -> None:
+        """Count a request that reached this shim some other way than gRPC."""
+        self.last = time.monotonic()
+
     @override
     def intercept_service(
         self,
         continuation: Callable[[grpc.HandlerCallDetails], grpc.RpcMethodHandler | None],
         handler_call_details: grpc.HandlerCallDetails,
     ) -> grpc.RpcMethodHandler | None:
-        self.last = time.monotonic()
+        self.touch()
         return continuation(handler_call_details)
 
 
@@ -993,11 +1071,17 @@ def serve(
         port, store, workers, bucket, signer, verifier, activity, counts, token
     )
     server.start()
+    stack = ExitStack()
+    files = BucketFiles(Local(store, bucket, counts))
+    files_url = stack.enter_context(fileserver.serving(files, activity.touch))
     trust = "unsigned" if verifier is None else verifier.describe()
     if signer is not None:
         trust += f", signing as {signer.id.hex()}"
     where = bucket.describe() if bucket else "no bucket"
-    log.warning("serving 127.0.0.1:%d, %s, %s", bound, where, trust)
+    # The log shows the port and not the URL. The URL contains the token that keeps other users out, and
+    # other users may be able to read the log.
+    files_port = urllib.parse.urlsplit(files_url).port
+    log.warning("serving 127.0.0.1:%d and bucket files on port %s, %s, %s", bound, files_port, where, trust)
 
     def report() -> dict[str, object]:
         """What a running shim says about itself. Counted afresh, because a stale answer is worse."""
@@ -1007,6 +1091,7 @@ def serve(
             # Verbatim, so whoever would start a shim can tell whether this one is the one they want.
             "argv": sys.argv[1:],
             "address": f"127.0.0.1:{bound}",
+            "files": files_url,
             "token": token,
             "store": str(store.root),
             "bucket": where,
@@ -1023,7 +1108,7 @@ def serve(
         }
 
     why = "interrupted"
-    with ExitStack() as stack:
+    with stack:
         try:
             stack.enter_context(serving(store.root, report, activity.attend))
         except OSError as error:

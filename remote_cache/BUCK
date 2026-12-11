@@ -21,6 +21,7 @@ box.new(
 _MODULES = [
     "bucket.py",
     "bundle.py",
+    "fileserver.py",
     "reapi.py",
     "shim.py",
     "signing.py",
@@ -42,6 +43,13 @@ python.binary(
     main = "shim.py",
     deps = [":lib"],
     visibility = ["PUBLIC"],
+)
+
+# The client of the shim's file server, for the actions that download sources. Standard library only.
+python.library(
+    name = "fileclient",
+    srcs = ["fileclient.py"],
+    visibility = ["tine//..."],
 )
 
 # A real S3 server for tests, here and for the round trip in tine//tests. Standard library only.
@@ -68,6 +76,9 @@ python.test(
         "authority_test.py",
         "bucket_test.py",
         "bundle_test.py",
+        "fileclient.py",
+        "fileclient_test.py",
+        "fileserver_test.py",
         "mock_bucket.py",
         "reapi_test.py",
         "seaweed.py",

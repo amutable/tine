@@ -109,6 +109,15 @@ CREATE TABLE IF NOT EXISTS result (
 );
 CREATE INDEX IF NOT EXISTS result_seen ON result (seen);
 
+-- Objects of the file server that the bucket contains, by their key, as far as the shim knows: it
+-- published them or fetched them from there. A row saves the request that asks the bucket before a
+-- publish, and losing one costs that request.
+CREATE TABLE IF NOT EXISTS file (
+    name TEXT PRIMARY KEY,
+    seen INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS file_seen ON file (seen);
+
 -- Leaf certificates that passed the chain check, under the key id the bucket files them by. Not
 -- under the row bound: there is one per leaf a configured authority ever issued.
 CREATE TABLE IF NOT EXISTS certificate (
@@ -362,6 +371,26 @@ class Store:
             rows = self._db.execute("SELECT hash FROM blob WHERE bundle = ?", (bundle,)).fetchall()
         return {one for (one,) in rows}
 
+    # The `file` table records which objects of the file server the bucket contains, by their key.
+
+    def remember_file(self, key: str) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO file (name, seen) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET seen = ?",
+                (key, _now(), _now()),
+            )
+            self._db.commit()
+        self._evict_rows()
+
+    def knows_file(self, key: str) -> bool:
+        with self._lock:
+            return self._db.execute("SELECT 1 FROM file WHERE name = ?", (key,)).fetchone() is not None
+
+    def forget_file(self, key: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM file WHERE name = ?", (key,))
+            self._db.commit()
+
     # Results: the pointer bytes as the bucket holds them, which the shim verifies before serving.
 
     def put_result(self, action: reapi.Digest, pointer: bytes) -> None:
@@ -472,7 +501,7 @@ class Store:
     def _evict_rows(self) -> None:
         """Drop the oldest rows the index can afford to lose, once it holds too many.
 
-        Two kinds are affordable. A `result` row costs one bucket request to fetch again. A `blob`
+        Three kinds are affordable. A `result` or `file` row costs one bucket request. A `blob`
         row whose bytes are gone costs a rebuild, but only if Buck2 asks for exactly that digest
         again, which grows less likely the longer nothing has.
 
@@ -484,6 +513,7 @@ class Store:
         with self._lock:
             rows = self._db.execute(
                 "SELECT (SELECT COUNT(*) FROM blob) + (SELECT COUNT(*) FROM result)"
+                " + (SELECT COUNT(*) FROM file)"
             ).fetchone()[0]
             over = cast(int, rows) - self.max_rows
             if over <= 0:
@@ -493,16 +523,17 @@ class Store:
                 "SELECT which, id FROM ("
                 "  SELECT 'blob' AS which, hash AS id, seen FROM blob WHERE present = 0"
                 "  UNION ALL SELECT 'result', action, seen FROM result"
+                "  UNION ALL SELECT 'file', name, seen FROM file"
                 ") ORDER BY seen LIMIT ?",
                 (over,),
             ).fetchall()
+            deletes = {
+                "blob": "DELETE FROM blob WHERE hash = ?",
+                "result": "DELETE FROM result WHERE action = ?",
+                "file": "DELETE FROM file WHERE name = ?",
+            }
             for which, one in going:
-                self._db.execute(
-                    "DELETE FROM blob WHERE hash = ?"
-                    if which == "blob"
-                    else "DELETE FROM result WHERE action = ?",
-                    (one,),
-                )
+                self._db.execute(deletes[which], (one,))
             self._db.commit()
         if going:
             log.info("forgot %d index rows to stay under %d", len(going), self.max_rows)

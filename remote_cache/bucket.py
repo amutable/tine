@@ -15,6 +15,7 @@ import logging
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Protocol, cast, override
@@ -64,7 +65,9 @@ class Reader:
             left = self._resting_until - time.monotonic()
         if left > 0:
             raise urllib.error.URLError(f"{self.base_url} was unreachable, not asked again for {left:.0f}s")
-        url = f"{self.base_url}/{key}"
+        # The key is percent-encoded like in the path that the S3 writer signs, so that the URL names the
+        # object that the writer stored.
+        url = f"{self.base_url}/{urllib.parse.quote(key)}"
         try:
             request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
@@ -120,8 +123,7 @@ class S3Writer(Writer):
     The only thing that needs a credential.
 
     Signed with hand-rolled SigV4: it's small and well documented, and avoids a ~120 MB python-boto3 SDK
-    (we need nothing else from it). The bucket is part of the path. Keys are `<prefix>/<hex>`, so
-    the canonical URI needs no escaping.
+    (we need nothing else from it). The bucket is part of the path.
     """
 
     def __init__(
@@ -150,8 +152,15 @@ class S3Writer(Writer):
             **extra,
         }
         signed = ";".join(sorted(headers))
+        # SigV4 signs the path with every byte but letters, digits, `-._~` and `/` percent-encoded.
+        quoted = urllib.parse.quote(key)
         canonical = "\n".join(
-            [method, f"/{self.bucket}/{key}", "", *(f"{name}:{headers[name]}" for name in sorted(headers))]
+            [
+                method,
+                f"/{self.bucket}/{quoted}",
+                "",
+                *(f"{name}:{headers[name]}" for name in sorted(headers)),
+            ]
         )
         canonical += f"\n\n{signed}\n{headers['x-amz-content-sha256']}"
         scope = f"{day}/{self.region}/s3/aws4_request"
@@ -165,7 +174,7 @@ class S3Writer(Writer):
             f"SignedHeaders={signed}, Signature={signature}"
         )
         del headers["host"]  # urllib sets it from the URL, and refuses to send it twice.
-        return urllib.request.Request(f"{self.base}/{key}", data=body, method=method, headers=headers)
+        return urllib.request.Request(f"{self.base}/{quoted}", data=body, method=method, headers=headers)
 
     @staticmethod
     def _send(request: urllib.request.Request) -> None:

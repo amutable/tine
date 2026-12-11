@@ -252,6 +252,20 @@ class TestRequest(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "--ro-bind"):
                 sandbox._parse(["--tools=tools", "--ro-bind", value, "--", "true"])
 
+    def test_passed_variables_come_from_the_caller_only_when_set(self) -> None:
+        # `--pass-env` copies a variable that the caller sets and leaves out one that it doesn't,
+        # while every other variable of the caller stays out of the sandbox.
+        with (
+            _project() as (_, tools),
+            unittest.mock.patch.dict(os.environ, {"PASSED": "value", "OTHER": "x"}),
+        ):
+            os.environ.pop("UNSET", None)
+            launch = _launch("--tools", str(tools), "--pass-env", "PASSED", "--pass-env=UNSET", "--", "true")
+
+            self.assertEqual(launch.environment["PASSED"], "value")
+            self.assertNotIn("UNSET", launch.environment)
+            self.assertNotIn("OTHER", launch.environment)
+
     def test_invalid_environment_pairs_are_rejected_during_parsing(self) -> None:
         for value in ("KEY", "=value"):
             with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "--setenv"):

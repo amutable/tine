@@ -2133,13 +2133,14 @@ def buck_command(argv: list[str]) -> None:
         # rather than a mounted cell's.
         if command.subcommand not in BUCK_COMMAND_NO_ACTION:
             # TINE_MOUNTS means entering the namespace already re-executed this, which ensured it once.
-            # A `tine box` shell passes TINE_MOUNTS on as well. The running shim is asked for its token
-            # so that an inherited token of another shim isn't used.
+            # A `tine box` shell passes TINE_MOUNTS on as well. The running shim is asked for its token and
+            # URL, so that the values that another shim exported aren't used.
             if os.environ.get(TINE_MOUNTS_ENV):
                 report = cache_shim.running(cache)
             else:
                 report = cache_shim.ensure(cache, lambda: before_shim(root, settings, command.isolation))
-            # Buck runs without a daemon, so it inherits the environment of this process.
+            # Buck runs without a daemon, so it and its local actions inherit the environment of this
+            # process. A variable there doesn't enter an action digest.
             cache_shim.export(report)
         else:
             # Buck fails on a header that names an unset variable.
