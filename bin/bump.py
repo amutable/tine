@@ -8,7 +8,9 @@ Three kinds of pin are supported:
  - A release pin names a project's newest release and the artifact, digest and size of every
    platform's download.
  - A URL pin names the newest release in an index of releases, and the artifact, digest and size
-   of every platform's download from a plain URL.
+   of every platform's download from a plain URL. With `signing_keys`, the digest comes from the
+   SHA256SUMS beside the artifact, which one of those keys signs in SHA256SUMS.gpg, rather than
+   from downloading the artifact.
  - A git pin names a ref that the bumps track, and a current commit on it.
 """
 
@@ -20,6 +22,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 import tomllib
 import urllib.error
@@ -32,6 +35,9 @@ from util import atomic_write_text, fail, urlopen
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
+_SUMS_LINE = re.compile(r"([0-9a-f]{64}) [ *]([^/]+)")
+# Runs Buck for the project the way `tine buck` does, from the tine checkout that runs this bump.
+_TINE = str(Path(__file__).with_name("tine"))
 # The socket timeout catches a host that sends nothing. A host that keeps sending a byte now and then
 # needs a limit on the whole transfer.
 _DEADLINE = 30 * 60
@@ -239,13 +245,17 @@ def _chunks(url: str) -> Iterator[bytes]:
         raise ValueError(f"{url}: received {received} of {expected} bytes")
 
 
-def _read(url: str) -> str:
+def _fetch(url: str) -> bytes:
     body = bytearray()
     for chunk in _chunks(url):
         body += chunk
         if len(body) > _INDEX_LIMIT:
-            raise ValueError(f"{url}: the index is larger than {_INDEX_LIMIT} bytes")
-    return body.decode("utf-8")
+            raise ValueError(f"{url}: the file is larger than {_INDEX_LIMIT} bytes")
+    return bytes(body)
+
+
+def _read(url: str) -> str:
+    return _fetch(url).decode("utf-8")
 
 
 def _download(url: str) -> tuple[str, int]:
@@ -256,6 +266,51 @@ def _download(url: str) -> tuple[str, int]:
         digest.update(chunk)
         size += len(chunk)
     return digest.hexdigest(), size
+
+
+def _size(url: str) -> int:
+    """Return the size of the file at `url`, from the Content-Length of a HEAD request."""
+    try:
+        with urlopen(url, agent="tine-bump", timeout=30, method="HEAD") as response:
+            length = response.headers.get("Content-Length")
+    except (OSError, http.client.HTTPException) as error:
+        raise ValueError(f"{url}: {error}") from error
+    if length is None or not length.isdigit():
+        raise ValueError(f"{url}: the server states no size")
+    return int(length)
+
+
+def _signed_sums(directory: str, keys: tuple[Path, ...]) -> dict[str, str]:
+    """Map each file name in the SHA256SUMS of `directory` to its digest, once sqv verified it.
+
+    sqv accepts a signature by any key in the files of `keys`, which the project commits, so these
+    are its trust anchor. Runs in tine's dev box for our pinned `sqv`.
+    """
+    url = f"{directory}/SHA256SUMS"
+    with tempfile.TemporaryDirectory(prefix="bump.") as scratch:
+        sums = Path(scratch) / "SHA256SUMS"
+        signature = Path(scratch) / "SHA256SUMS.gpg"
+        sums.write_bytes(_fetch(url))
+        signature.write_bytes(_fetch(f"{url}.gpg"))
+        keyrings = [argument for key in keys for argument in ("--keyring", str(key))]
+        # sqv names the signing key on stdout. Its complaint and the box build's progress go to stderr.
+        verified = subprocess.run(
+            [_TINE, "buck", "run", "tine//tools:dev.box", "--", "sqv", *keyrings, str(signature), str(sums)],
+            stdout=subprocess.DEVNULL,
+        )
+        if verified.returncode:
+            raise ValueError(f"{url}: no valid signature by {', '.join(map(str, keys))}")
+        text = sums.read_text(encoding="utf-8")
+    digests: dict[str, str] = {}
+    for line in text.splitlines():
+        # sha256sum writes "<digest>  <name>", or "<digest> *<name>" in binary mode.
+        match = _SUMS_LINE.fullmatch(line)
+        if match is None:
+            raise ValueError(f"{url}: cannot parse line {line!r}")
+        digest, name = match.groups()
+        if digests.setdefault(name, digest) != digest:
+            raise ValueError(f"{url}: lists {name} twice")
+    return digests
 
 
 def _replace_release(text: str, previous: str, tag: str) -> str:
@@ -282,15 +337,28 @@ def _move_strip_prefix(entry: dict[str, Any], description: str, previous: str, t
         entry["strip_prefix"] = _replace_release(prefix, previous, tag)
 
 
-def _bump_url(name: str, spec: dict[str, Any]) -> tuple[str, str] | None:
+def _bump_url(
+    name: str,
+    spec: dict[str, Any],
+    keys_root: Path,
+    signed_sums: Callable[[str, tuple[Path, ...]], dict[str, str]],
+) -> tuple[str, str] | None:
     """Resolve the newest release in the pin's index and rewrite its per-platform pins.
 
     Returns the (old, new) releases when anything changed, else None. A pin without `releases` keeps
-    its release, and only gets the digests and sizes it is missing.
+    its release, and only gets the digests and sizes it is missing. The paths in `signing_keys` are
+    relative to `keys_root`.
     """
     url = _string(spec.get("url"), f"{name}.url")
     platforms = _object(spec.get("platforms"), f"{name}.platforms")
     previous = _string(spec.get("release"), f"{name}.release")
+    keys = tuple(
+        keys_root / _string(key, f"{name}.signing_keys entry")
+        for key in _array(spec.get("signing_keys", []), f"{name}.signing_keys")
+    )
+    for key in keys:
+        if not key.is_file():
+            raise ValueError(f"{name}: signing key {key} does not exist")
     tag = previous
     if "releases" in spec:
         releases = _object(spec["releases"], f"{name}.releases")
@@ -311,8 +379,17 @@ def _bump_url(name: str, spec: dict[str, Any]) -> tuple[str, str] | None:
             continue
         new_artifact = _replace_release(artifact, previous, tag)
         # An index can be any page, so bump can't count on it to list digests. An artifact whose name
-        # doesn't contain the release can still change with the release, so it is downloaded again too.
-        digest, size = _download(f"{url}/{new_artifact}")
+        # doesn't contain the release can still change with the release, so it is fetched again too.
+        download = f"{url}/{new_artifact}"
+        if keys:
+            directory, _, file = download.rpartition("/")
+            digest = signed_sums(directory, keys).get(file)
+            if digest is None:
+                raise ValueError(f"{directory}/SHA256SUMS lists no {file}")
+            # Not signed, but a wrong size only fails Buck's download.
+            size = _size(download)
+        else:
+            digest, size = _download(download)
         changed = True
         entry["artifact"] = new_artifact
         entry["sha256"] = digest
@@ -431,6 +508,8 @@ def main(
         data = _object(json.loads(original), str(path))
         python_minor = functools.cache(lambda: _python_minor(ty_config))
         releases: dict[str, dict[str, Any]] = {}
+        # Pins of one upstream, such as a disk and its AMI, share the SHA256SUMS of a release.
+        signed_sums = functools.cache(_signed_sums)
         updates: list[tuple[str, str, str]] = []
         for name in _selected_names(args, data):
             spec = _object(data.get(name), f"{name} in {path}")
@@ -439,7 +518,7 @@ def main(
             if "ref" in spec:
                 change = _bump_ref(name, spec)
             elif "url" in spec:
-                change = _bump_url(name, spec)
+                change = _bump_url(name, spec, path.parent, signed_sums)
             else:
                 change = _bump_tool(name, spec, python_minor, releases)
             if change is not None:
