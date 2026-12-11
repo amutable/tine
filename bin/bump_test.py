@@ -441,6 +441,125 @@ class UrlPin(unittest.TestCase):
         self.assertEqual(printed.getvalue(), "go: pinned the digests of go1.27.2\n")
 
 
+class SignedUrlPin(unittest.TestCase):
+    """Tests for a URL pin whose digests come from a signed SHA256SUMS, with sqv stubbed."""
+
+    BASE = "https://example.com/images"
+    SUMS = f"{'ab' * 32}  OS_2.0_x86-64.raw.zst\n{'cd' * 32} *OS_2.0_arm64.raw.zst\n"
+
+    @override
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.data = self.root / "tine.lock.json"
+        (self.root / "keys").mkdir()
+        (self.root / "keys" / "release.asc").write_text("a key\n")
+        self.files = {f"{self.BASE}/v2.0/SHA256SUMS.gpg": b"\x89 a signature"}
+        self.set_sums(self.SUMS)
+        self.verified = 0
+        self.sqv: list[list[str]] = []
+        self.sizes: list[str] = []
+
+    def set_sums(self, text: str) -> None:
+        self.sums = text
+        self.files[f"{self.BASE}/v2.0/SHA256SUMS"] = text.encode()
+
+    def run_sqv(self, command: list[str], **_: object) -> subprocess.CompletedProcess[None]:
+        self.sqv.append(command)
+        signature, sums = Path(command[-2]), Path(command[-1])
+        self.assertEqual(signature.read_bytes(), b"\x89 a signature")
+        self.assertEqual(sums.read_text(), self.sums)
+        return subprocess.CompletedProcess(command, 1 - self.verified)
+
+    def size(self, url: str) -> int:
+        self.sizes.append(url)
+        return 7
+
+    def pin(self, **extra: object) -> dict[str, object]:
+        return {
+            "url": self.BASE,
+            "release": "1.0",
+            "releases": {"url": f"{self.BASE}/index.html", "pattern": "(?<=v)[0-9.]+(?=/)"},
+            "signing_keys": ["keys/release.asc"],
+            "platforms": {
+                arch: {"artifact": f"v1.0/OS_1.0_{arch}.raw.zst", "sha256": "00" * 32, "size": 1}
+                for arch in ("x86-64", "arm64")
+            },
+            **extra,
+        }
+
+    def bump(self, pins: Mapping[str, object], verified: bool = True) -> dict[str, Any]:
+        self.verified = int(verified)
+        self.data.write_text(json.dumps(pins, indent=2) + "\n")
+        with (
+            mock.patch.object(bump, "_read", return_value="v1.0/ v2.0/"),
+            mock.patch.object(bump, "_fetch", side_effect=self.files.__getitem__),
+            mock.patch.object(bump.subprocess, "run", side_effect=self.run_sqv),
+            mock.patch.object(bump, "_size", side_effect=self.size),
+            mock.patch.object(bump, "_download", side_effect=AssertionError("downloaded an artifact")),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            bump.main(self.data, None, ["--all"])
+        return cast(dict[str, Any], json.loads(self.data.read_text()))
+
+    def test_takes_the_digests_from_the_signed_sums(self) -> None:
+        platforms = self.bump({"os": self.pin()})["os"]["platforms"]
+        self.assertEqual(
+            platforms,
+            {
+                "x86-64": {"artifact": "v2.0/OS_2.0_x86-64.raw.zst", "sha256": "ab" * 32, "size": 7},
+                "arm64": {"artifact": "v2.0/OS_2.0_arm64.raw.zst", "sha256": "cd" * 32, "size": 7},
+            },
+        )
+        self.assertEqual(
+            self.sizes, [f"{self.BASE}/v2.0/OS_2.0_x86-64.raw.zst", f"{self.BASE}/v2.0/OS_2.0_arm64.raw.zst"]
+        )
+
+    def test_verifies_against_the_declared_keys_in_the_dev_box(self) -> None:
+        self.bump({"os": self.pin()})
+        [command] = self.sqv
+        self.assertEqual(
+            command[1:-2],
+            [
+                "buck",
+                "run",
+                "tine//tools:dev.box",
+                "--",
+                "sqv",
+                "--keyring",
+                str(self.root / "keys" / "release.asc"),
+            ],
+        )
+
+    def test_verifies_the_sums_of_a_release_once(self) -> None:
+        self.bump({"disk": self.pin(), "ami": self.pin()})
+        self.assertEqual(len(self.sqv), 1)
+
+    def test_fails_on_a_signature_by_no_declared_key(self) -> None:
+        with self.assertRaisesRegex(SystemExit, "SHA256SUMS: no valid signature by .*release.asc"):
+            self.bump({"os": self.pin()}, verified=False)
+
+    def test_fails_on_an_artifact_the_sums_do_not_list(self) -> None:
+        self.set_sums(f"{'ab' * 32}  OS_2.0_x86-64.raw.zst\n")
+        with self.assertRaisesRegex(SystemExit, "v2.0/SHA256SUMS lists no OS_2.0_arm64.raw.zst"):
+            self.bump({"os": self.pin()})
+
+    def test_fails_on_a_malformed_line(self) -> None:
+        self.set_sums("not a digest  OS_2.0_x86-64.raw.zst\n")
+        with self.assertRaisesRegex(SystemExit, "cannot parse line 'not a digest"):
+            self.bump({"os": self.pin()})
+
+    def test_fails_on_a_name_listed_with_two_digests(self) -> None:
+        self.set_sums(self.SUMS + f"{'ef' * 32}  OS_2.0_x86-64.raw.zst\n")
+        with self.assertRaisesRegex(SystemExit, "lists OS_2.0_x86-64.raw.zst twice"):
+            self.bump({"os": self.pin()})
+
+    def test_fails_on_a_missing_key_file(self) -> None:
+        with self.assertRaisesRegex(SystemExit, "signing key .*gone.asc does not exist"):
+            self.bump({"os": self.pin(signing_keys=["keys/gone.asc"])})
+
+
 class Download(unittest.TestCase):
     """Tests for the transfer checks, with a fixture in place of the HTTP response."""
 
@@ -472,6 +591,18 @@ class Download(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "https://example.com/a: received 3 of 10 bytes"),
         ):
             bump._download("https://example.com/a")
+
+    def test_sizes_a_file_with_a_head_request(self) -> None:
+        with mock.patch.object(bump, "urlopen", return_value=self.response(b"", 352789329)) as urlopen:
+            self.assertEqual(bump._size("https://example.com/a"), 352789329)
+        self.assertEqual(urlopen.call_args.kwargs["method"], "HEAD")
+
+    def test_fails_on_a_head_response_without_a_length(self) -> None:
+        with (
+            mock.patch.object(bump, "urlopen", return_value=self.response(b"")),
+            self.assertRaisesRegex(ValueError, "https://example.com/a: the server states no size"),
+        ):
+            bump._size("https://example.com/a")
 
     def test_names_the_url_of_a_broken_transfer(self) -> None:
         response = self.response(b"", error=http.client.IncompleteRead(b""))

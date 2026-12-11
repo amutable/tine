@@ -51,6 +51,10 @@ http.tool(
   the numbers in each match and takes the highest. A prerelease such as `go1.28rc1` ranks by its numbers
   too, so write a pattern that matches only releases. A pin without `releases` stays on its release. See
   [Building with your own Go toolchain](go.md#building-with-your-own-go-toolchain) for an example.
+- `signing_keys` lists OpenPGP public key files, relative to `tine.lock.json`. This is for a pin
+  whose `url` has `SHA256SUMS` and `SHA256SUMS.gpg` sidecar file. `bump` then verifies that the
+  signatures match one of the given public keys, and takes the artifact digest from `SHA256SUMS`
+  instead of downloading the artifact itself.
 - `platforms` has one entry per architecture, named `arm64` and `x86_64`. Buck downloads the entry of the
   architecture that the target is configured for. A rule attribute declared with `attrs.exec_dep()`, such
   as the `toolchain` of `go.package()`, configures the tool for the machine that runs the build.
@@ -94,4 +98,4 @@ same file in the newest release.
 `bump` replaces the old release with the new one in each `strip_prefix`, and for a pin with a `url` also in
 each artifact name. A release with a leading `v`, such as `v1.2.3`, also replaces `1.2.3` in a name that
 doesn't contain `v1.2.3`. When the release of a pin with a `url` changes, `bump` downloads every artifact
-again to compute its digest and size, and fails if a download ends early.
+again (unless it has `signing_keys`) to compute its digest and size, and fails if a download ends early.
