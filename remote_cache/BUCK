@@ -21,6 +21,7 @@ box.new(
 _MODULES = [
     "bucket.py",
     "bundle.py",
+    "fileserver.py",
     "reapi.py",
     "shim.py",
     "signing.py",
@@ -68,6 +69,7 @@ python.test(
         "authority_test.py",
         "bucket_test.py",
         "bundle_test.py",
+        "fileserver_test.py",
         "mock_bucket.py",
         "reapi_test.py",
         "seaweed.py",

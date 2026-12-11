@@ -14,12 +14,15 @@ build pins them against Buck2 itself.
 
 import datetime
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import urllib.error
+import urllib.request
 from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent import futures
@@ -32,6 +35,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import bucket
 import bundle
+import fileserver
 import mock_bucket
 import reapi
 import seaweed
@@ -666,6 +670,82 @@ class TestPublish(BucketCase):
         self.assertEqual(status_of(caught.exception), grpc.StatusCode.UNKNOWN)
         self.assertEqual(self.counts.report()["publish failures"], 1)
         self.assertEqual(self.served.keys("ac"), [])
+
+
+# `FILE` is a file below a prefix that only the tests serve.
+FILE = "test/a-file"
+
+
+def plain_name(path: str) -> str | None:
+    """Accept one plain file name below the tests' prefix."""
+    return path if re.fullmatch(r"[a-z-]+", path) else None
+
+
+class FilesCase(BucketCase):
+    """The file server in front of the shim's store and the test bucket, with a prefix for the tests."""
+
+    @override
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(mock.patch.dict(fileserver.PREFIXES, {"test": plain_name}))
+        self.files_url = self.serve_files()
+
+    def serve_files(self) -> str:
+        """Serve the current store and the bucket, and return the URL."""
+        files = shim.BucketFiles(shim.Local(self.store, self.a_bucket(), self.counts))
+        return self.enterContext(fileserver.serving(files, self.activity.touch))
+
+    def get(self, path: str) -> tuple[int, bytes]:
+        """The status and body of a GET below the server's URL."""
+        try:
+            with urllib.request.urlopen(f"{self.files_url}/{path}", timeout=30) as response:
+                return cast(int, response.status), cast(bytes, response.read())
+        except urllib.error.HTTPError as error:
+            with error:
+                return error.code, error.read()
+
+
+class TestBucketFiles(FilesCase):
+    def test_every_get_reads_the_bucket(self) -> None:
+        """The shim keeps no copy, so a file deleted or replaced in the bucket takes effect at once."""
+        self.served.put(FILE, b"a file")
+        self.assertEqual(self.get(FILE), (200, b"a file"))
+        self.served.put(FILE, b"a replaced file")
+        self.assertEqual(self.get(FILE), (200, b"a replaced file"))
+        self.assertEqual(self.served.counts[FILE], 2)
+        self.assertEqual(self.counts.report()["test files fetched"], 2)
+
+    def test_a_miss_is_a_404(self) -> None:
+        """A file that the bucket doesn't have is a 404, and counted."""
+        self.assertEqual(self.get(FILE)[0], 404)
+        self.assertEqual(self.counts.report()["test file misses"], 1)
+
+    def test_a_bucket_that_answers_badly_is_a_404(self) -> None:
+        """A bucket that answers badly is a miss, counted as a bucket error."""
+        self.served.broken.add(FILE)
+        self.assertEqual(self.get(FILE)[0], 404)
+        self.assertEqual(self.counts.report()["bucket errors"], 1)
+
+    def test_a_file_too_large_for_the_store_is_a_404(self) -> None:
+        """The store size bounds a file, because the operator decides how large an object is."""
+        self.served.put(FILE, b"a file")
+        self.start_shim(store=self.a_store(max_bytes=4))
+        self.files_url = self.serve_files()
+        self.assertEqual(self.get(FILE)[0], 404)
+        self.assertEqual(self.counts.report()["test files too large"], 1)
+
+    def test_what_the_server_does_not_serve_is_a_404_without_a_bucket_request(self) -> None:
+        """Other prefixes and paths that the prefix's check refuses never reach the bucket."""
+        for path in ("ac/a-file", "test/a/file", "test/%2e%2e", "test/", "a-file"):
+            with self.subTest(path=path):
+                self.assertEqual(self.get(path)[0], 404)
+        self.assertEqual(self.served.counts, Counter())
+
+    def test_a_request_is_activity(self) -> None:
+        """A long fetch keeps the shim from timing out like a gRPC call does."""
+        before = self.activity.last
+        self.get(FILE)
+        self.assertGreater(self.activity.last, before)
 
 
 class TestProven(unittest.TestCase):

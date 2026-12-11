@@ -422,6 +422,8 @@ def status(cache: CacheSettings) -> None:
         print("shim      not running; the next build starts one")
         return
     print(f"shim      pid {report.get('pid')}, {report.get('bucket')}, {report.get('trust')}")
+    if (url := report.get("files")) is not None:
+        print(f"files     {url}")
     held = f"{report.get('blobs')} blobs, {report.get('results')} results, {report.get('held_bytes')} bytes"
     print(f"holding   {held}")
     print(f"idle      {report.get('idle_seconds')}s, {report.get('builds')} builds running")
