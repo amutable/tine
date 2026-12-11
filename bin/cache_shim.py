@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -422,6 +423,9 @@ def status(cache: CacheSettings) -> None:
         print("shim      not running; the next build starts one")
         return
     print(f"shim      pid {report.get('pid')}, {report.get('bucket')}, {report.get('trust')}")
+    # The URL contains the token that keeps other users out of the file server, so only its port is shown.
+    if (url := report.get("files")) is not None:
+        print(f"files     port {urllib.parse.urlsplit(str(url)).port}")
     held = f"{report.get('blobs')} blobs, {report.get('results')} results, {report.get('held_bytes')} bytes"
     print(f"holding   {held}")
     print(f"idle      {report.get('idle_seconds')}s, {report.get('builds')} builds running")
