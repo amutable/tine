@@ -30,7 +30,8 @@ a device as a deleted file.
 
 Image paths must satisfy [UAPI.16](https://uapi-group.org/specifications/specs/file_manifest/): normalized
 relative UTF-8 paths without control characters. The top-level names `Uapi16Manifest` and
-`Uapi16Manifest.*` are reserved. Backslashes and literal `.wh.*` and `.esc.*` names work without escaping.
+`Uapi16Manifest.*` are reserved. Backslashes and literal `.wh.*` and `.esc.*` names work without escaping,
+except in `image.oci`, which fails on `.wh.*` names (see below).
 
 A layer that adds a program or shared library which would run on an executable stack fails to build: one
 whose `PT_GNU_STACK` program header is executable, or which has none on x86, where glibc then falls back
@@ -275,8 +276,9 @@ and persists exactly one snapshot:
   below).
 
 `image.layer()` recursively flattens operation lists, allowing reusable helpers to return ordered groups of
-operations; `image.archive`, `image.sysext`, `image.confext`, `image.extension`, `image.portable`
-and `image.disk` accept the same nested groups. Export a complete logical image with `image.snapshot`.
+operations; `image.archive`, `image.oci`, `image.sysext`, `image.confext`, `image.extension`,
+`image.portable` and `image.disk` accept the same nested groups. Export a complete logical image with
+`image.snapshot`.
 
 ### Generating what packages only describe
 
@@ -334,14 +336,14 @@ from them still gets the release's `depmod`, `systemd-hwdb` and `localedef`, unl
 adds the same local repositories to the tools box. The layer that runs a generator captures what it writes,
 so it is built once and cached rather than repeated by every terminal output.
 
-`image.archive`, `image.portable`, `image.disk`'s root filesystem, and `image.initrd` end their operations
-with `image.ops.depmod()`, `image.ops.hwdb()` and `image.ops.locale_gen()` at their defaults, because a
-composition declares a whole product rather than one layer: the three cover everything a package can leave
-described, and each does nothing on an image carrying none of it. They land on the layer the composition
-declares, so a composition handed a `parent` and given no operations or packages of its own declares no layer
-and places none; that parent is where they belong, after the operations whose packages they read. An initrd
-generates before it prunes, so it ships the compiled database rather than the sources it was compiled from.
-Naming a generator in `ops` overrides the composition's copy instead of adding a second, so
+`image.archive`, `image.oci`, `image.portable`, `image.disk`'s root filesystem, and `image.initrd` end their
+operations with `image.ops.depmod()`, `image.ops.hwdb()` and `image.ops.locale_gen()` at their defaults,
+because a composition declares a whole product rather than one layer: the three cover everything a package
+can leave described, and each does nothing on an image carrying none of it. They land on the layer the
+composition declares, so a composition handed a `parent` and given no operations or packages of its own
+declares no layer and places none; that parent is where they belong, after the operations whose packages they
+read. An initrd generates before it prunes, so it ships the compiled database rather than the sources it was
+compiled from. Naming a generator in `ops` overrides the composition's copy instead of adding a second, so
 `image.ops.hwdb(usr = False)`, or an `image.ops.depmod()` placed before the operations that strip modules, is
 taken exactly as written. The extension rules (`image.sysext`, `image.confext`, `image.extension`) run none
 of them. An extension merges onto a system it does not own. A database generated in the extension would
@@ -501,18 +503,29 @@ when needed:
   provides `image.VmInfo`.
 
 `image.archive` builds one logical image from operations and writes it as a deterministic tar or newc cpio
-archive, zstd-compressed with `compression = "zstd"` when compression is on (see "Compression").
+archive, zstd-compressed with `compression = "zstd"` when compression is on (see "Compression"). `image.oci`
+builds one logical image the same way and writes it as an OCI image layout directory, in which every layer of
+the image becomes an OCI layer of its own. A registry or runtime reuses the OCI layers of a parent image that
+it already has. `config_labels` sets the labels of the image configuration, and `annotations` sets the
+annotations of the image manifest. The manifest contains `version` as `org.opencontainers.image.version`.
+Like `image.disk`, `image.oci` writes `image_id` and `version` into the image's os-release as `IMAGE_ID` and
+`IMAGE_VERSION`, in a layer of their own. `image_id` defaults to the target name. The index contains
+`image_id` as `org.opencontainers.image.ref.name`, and umoci and skopeo find the image in the layout by that
+name. The container runs `/sbin/init` unless you give it another command. Runtimes read a file named
+`.wh.<name>` as a whiteout, so the build fails when the image contains such a file.
+`skopeo copy oci:<path>:<image_id> ...` copies the image to a registry or a local container store.
 `image.sysext`, `image.confext` and `image.extension` are the compositions for extension DDIs (see
 "Extensions" below), and `image.portable` is the composition for portable service images (see
-"image.portable" below). `image.archive`, the extension rules, `image.portable` and `image.disk` start their
-image from `package_manager`, or add their operations on top of the image in `parent`. Without either, they
-start their image from the package manager of the distribution that the build chooses. Every composition
-takes `install_docs` and passes it to the image it builds.
+"image.portable" below). `image.archive`, `image.oci`, the extension rules, `image.portable` and `image.disk`
+start their image from `package_manager`, or add their operations on top of the image in `parent`. Without
+either, they start their image from the package manager of the distribution that the build chooses. Every
+composition takes `install_docs` and passes it to the image it builds.
 
 Each composition publishes one product target that also provides its logical filesystem as `image.ImageInfo`.
 `image.archive` defaults to its archive and provides `image.ImageArchiveInfo`, which names the format of the
-archive. An extension defaults to its DDI and provides `image.DdiInfo`. `image.archive` and the extension
-rules expose their supply-chain artifacts as subtargets:
+archive. `image.oci` defaults to its layout directory and provides `image.OciImageInfo`. An extension
+defaults to its DDI and provides `image.DdiInfo`. `image.archive`, `image.oci` and the extension rules expose
+their supply-chain artifacts as subtargets:
 
 ```text
 //examples/image:demo
@@ -551,8 +564,8 @@ With compression on, each image compresses its outputs the way its attributes sa
   `mkfs.erofs` the options that make a compressed partition small (see `mkfs_options` under "image.disk").
 - `image.sysext`, `image.confext`, `image.extension` and `image.portable` take `compression` and
   `compression_level` for their root partition, with the same defaults.
-- `image.initrd` and `image.archive` take `compression`, `"zstd"` or `"none"`. An initrd defaults to
-  `"zstd"`, and an archive to `"none"`.
+- `image.initrd`, `image.archive` and `image.oci` take `compression`, `"zstd"` or `"none"`. An initrd
+  defaults to `"zstd"`, and an archive and an OCI image to `"none"`. `image.oci` compresses every layer.
 
 With compression off, every one of these outputs is uncompressed, whatever its attributes say. An archive
 then has no `.zst` suffix.

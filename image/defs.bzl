@@ -13,6 +13,7 @@ load(
     "COMPRESSIONS",
     "ImageArchiveInfo",
     "ImageSnapshotInfo",
+    "OciImageInfo",
     "image_snapshot",
 )
 load(":boot.bzl", "DirectBootInfo", "UkiInfo", "uki", "uki_profile")
@@ -24,6 +25,7 @@ load(
     "disk",
     "extension",
     "initrd_image",
+    "oci",
     "portable",
     "sysext",
 )
@@ -82,6 +84,7 @@ image = struct(
     SigningKeyInfo = SigningKeyInfo,
     # Compositions.
     archive = archive,
+    oci = oci,
     sysext = sysext,
     confext = confext,
     extension = extension,
@@ -105,6 +108,7 @@ image = struct(
     ImageSbomInfo = ImageSbomInfo,
     ImageArchiveInfo = ImageArchiveInfo,
     ImageSnapshotInfo = ImageSnapshotInfo,
+    OciImageInfo = OciImageInfo,
     ExtensionInfo = ExtensionInfo,
     UkiInfo = UkiInfo,
     DirectBootInfo = DirectBootInfo,

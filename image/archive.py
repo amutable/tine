@@ -12,12 +12,14 @@ import sys
 import tempfile
 from contextlib import chdir
 from pathlib import Path
+from typing import NotRequired
 
 import specs
 import util
 
 import cpio
 import finalize
+import oci
 import storage
 import tar
 import uapi16
@@ -29,6 +31,7 @@ class Spec(finalize.ImageSpec):
     format: str
     compression: str
     manifest: str | None
+    oci: NotRequired[oci.Config]
 
 
 def _pack(snapshot: uapi16.Snapshot, out: Path, fmt: str, epoch: int, *, compressed: bool) -> None:
@@ -123,7 +126,10 @@ def main(argv: list[str] | None = None) -> None:
         for obj in snapshot.objects:
             obj["mTimeNSec"] = obj["mTimeNSec"] // 10**9 * 10**9
             obj.pop("extendedAttributes", None)
-    _archive(snapshot, out, spec["format"], epoch, spec["compression"])
+    if spec["format"] == "oci":
+        oci.pack(snapshot, out, epoch, spec["compression"], spec["oci"])
+    else:
+        _archive(snapshot, out, spec["format"], epoch, spec["compression"])
     if spec["manifest"]:
         uapi16.write_listing(snapshot.objects, Path(spec["manifest"]))
     print(f"archive: wrote {spec['format']} (epoch={epoch}) -> {out}", file=sys.stderr)
