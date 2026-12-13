@@ -443,3 +443,21 @@ def check_blobs(snapshot: Snapshot) -> None:
 
 def by_name(objects: Sequence[Object]) -> dict[str, Object]:
     return {obj["name"]: obj for obj in objects if "name" in obj}
+
+
+def _identities(objects: Sequence[Object]) -> dict[str, tuple[Object, frozenset[str]]]:
+    """Map each name to its object without the inodeToken and to the names of its hardlink group."""
+    groups = hardlink_groups(objects)
+    identities: dict[str, tuple[Object, frozenset[str]]] = {}
+    for obj in objects:
+        rest = obj.copy()
+        token = rest.pop("inodeToken", None)
+        identities[obj["name"]] = (rest, frozenset(groups[token]) if token else frozenset())
+    return identities
+
+
+def compare(lower: Sequence[Object], upper: Sequence[Object]) -> tuple[set[str], set[str]]:
+    """Return the names that changed from `lower` to `upper`, and the names that only `lower` lists."""
+    before = _identities(lower)
+    after = _identities(upper)
+    return {name for name, obj in after.items() if before.get(name) != obj}, before.keys() - after.keys()

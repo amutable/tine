@@ -508,5 +508,27 @@ class TestReader(TreeTest):
                 uapi16.check_name(name)
 
 
+class TestCompare(unittest.TestCase):
+    def test_changed_and_removed_names(self) -> None:
+        # compare() reports a name as changed when its object or its hardlink group differs, and
+        # ignores inode tokens, which each listing numbers on its own. Rename the tokens, change one
+        # file, add a link to another and remove a third, and check that exactly those names come back.
+        def reg(name: str, sha256: str, token: int | None = None) -> uapi16.Object:
+            obj: uapi16.Object = {
+                "name": name,
+                "type": "reg",
+                "mode": 0o644,
+                "mTimeNSec": 0,
+                "sha256": sha256,
+            }
+            if token:
+                obj["inodeToken"] = token
+            return obj
+
+        lower = [reg("a", "1", 4), reg("b", "2"), reg("c", "3"), reg("d", "4", 4), reg("gone", "5")]
+        upper = [reg("a", "1", 1), reg("b", "2", 2), reg("c", "new"), reg("d", "4", 1), reg("e", "2", 2)]
+        self.assertEqual(uapi16.compare(lower, upper), ({"b", "c", "e"}, {"gone"}))
+
+
 if __name__ == "__main__":
     unittest.main()
