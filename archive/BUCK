@@ -13,6 +13,13 @@ python.library(
 )
 
 python.library(
+    name = "oci",
+    srcs = ["oci.py"],
+    visibility = ["tine//..."],
+    deps = [":tar", "//:util", "//uapi16:uapi16"],
+)
+
+python.library(
     name = "tar",
     srcs = ["tar.py"],
     visibility = ["tine//..."],
@@ -22,6 +29,6 @@ python.library(
 python.test(
     name = "test",
     box = "//tools:dev.box",
-    srcs = ["cpio.py", "cpio_test.py", "tar.py", "tar_test.py"],
+    srcs = ["cpio.py", "cpio_test.py", "oci.py", "oci_test.py", "tar.py", "tar_test.py"],
     deps = ["//:util", "//uapi16:uapi16"],
 )
