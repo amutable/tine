@@ -54,7 +54,7 @@ tine//rootfs/             bind and overlay mounts, snapshot capture and restore,
 tine//image/              layers, compositions, archive, directory, disk and boot artifact rules and
                           drivers, and VM runners
 tine//uapi16/             UAPI.16 manifests and the snapshot stores built on them
-tine//archive/            tar writer, cpio reader and writer
+tine//archive/            tar writer, cpio reader and writer, OCI image layout writer
 tine//git/                pinned Git repositories with local checkout overrides
 tine//cargo/              vendored crate trees and offline Rust source builds
 tine//go/                 go.sum-verified module fetches and offline Go source builds
@@ -1236,6 +1236,12 @@ file/directory replacements. Logical names never become the file names of a snap
 modification times to the action's `SOURCE_DATE_EPOCH`, so the same install at another time writes the same
 manifest.
 
+`image.oci` is the one terminal output that depends on how an image is split into layers. It writes every
+store as an OCI layer of its own, so splitting or merging layers changes its layer digests even when the
+merged tree stays the same. Container runtimes limit the number of layers of an image, and tine does not
+check that limit. A deep chain of `image.layer` targets therefore builds, and then fails when a runtime pulls
+or starts the image.
+
 Reconstruction first reflinks one blob into the temporary directory. If that works, it clones every file into
 a private root. Each independent file gets its own inode with shared data extents, and only declared hardlink
 groups share an inode. Metadata restoration and later writes leave cached blobs unchanged. A read-only root
@@ -1420,8 +1426,8 @@ pulls in are built; the universe target itself never forces a package build.
 
 Logical images and terminal outputs are separate rule families. Terminal rules merge the stack only when
 needed. The catalog of terminal rules (`image.snapshot`, `image.uki` and `image.vm`) and the
-`image.archive`, `image.sysext`, `image.confext`, `image.extension`, `image.portable`, and `image.disk`
-composition rules are documented in [images.md](../user/images.md).
+`image.archive`, `image.oci`, `image.sysext`, `image.confext`, `image.extension`, `image.portable`, and
+`image.disk` composition rules are documented in [images.md](../user/images.md).
 All of them, with the operation helpers and conventional partition layouts,
 are members of the `image` struct exported from `tine//image:defs.bzl`; that facade is the public API, and
 the modules behind it are implementation structure. Every public facade a consuming project loads from
@@ -1647,11 +1653,11 @@ rules, so the composition reuses their implementations without declaring private
 forwarding through a result rule. This aggregation remains scoped to the concrete bootable-image product;
 it does not restore a generic `image_result` around every logical `image.ImageInfo`.
 
-`image.archive`, `image.portable` and the extension rules follow the same ownership model on a smaller
-graph: one rule declares the logical image with its lazy package-database/SBOM views, and its terminal
-archive or DDI. Each target returns `image.ImageInfo` alongside its terminal provider, so consumers never
-depend on generated `.layer`, `.pkgdb`, or `.sbom` labels. The standalone terminal rules share the same
-provider-oriented declaration functions.
+`image.archive`, `image.oci`, `image.portable` and the extension rules follow the same ownership model on a
+smaller graph: one rule declares the logical image with its lazy package-database/SBOM views, and its
+terminal archive, OCI image layout or DDI. Each target returns `image.ImageInfo` alongside its terminal
+provider, so consumers never depend on generated `.layer`, `.pkgdb`, or `.sbom` labels. The standalone
+terminal rules share the same provider-oriented declaration functions.
 
 The disk, directory, package database, and SBOM derive from the same layer, the ESP layer of a disk that
 has one. The initrd is a second
@@ -2031,7 +2037,7 @@ Near-term image gaps are:
 - `image.ops.preset(vendor = True)` as a default generator of the compositions, once every release's tools
   box contains systemd 263;
 - deterministic ext4/FAT byte-level validation and any required normalization;
-- OCI, ESP, and other terminal formats as real consumers require them;
+- ESP and other terminal formats as real consumers require them;
 - richer ordered operations for setting file metadata directly;
 - deciding whether package installation and image tooling eventually need distinct compatible boxes.
 

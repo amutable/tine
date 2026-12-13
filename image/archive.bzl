@@ -4,6 +4,7 @@
 """Archive and snapshot image outputs."""
 
 load("//distribution:defs.bzl", "distribution")
+load("//platform:architecture.bzl", "architecture")
 load(
     ":image.bzl",
     "IMAGE_TOOLS_ATTR",
@@ -23,6 +24,13 @@ ImageArchiveInfo = provider(
         "archive": provider_field(Artifact),
         "format": provider_field(str),
         "manifest": provider_field(Artifact),
+    },
+)
+
+OciImageInfo = provider(
+    doc = "An OCI image layout of a logical image, with one OCI layer per layer of the image.",
+    fields = {
+        "layout": provider_field(Artifact),
     },
 )
 
@@ -72,6 +80,52 @@ def declare_image_archive(
 ARCHIVE_ATTRS = {
     "compression": attrs.enum(COMPRESSIONS, default = "none"),
     "format": attrs.enum(["tar", "cpio"], default = "tar"),
+}
+
+def declare_oci_image(
+    ctx: AnalysisContext,
+    *,
+    tools: ImageToolsInfo,
+    image: ImageInfo,
+    compression: str,
+    arch: str,
+    version: str,
+    config_labels: dict[str, str],
+    annotations: dict[str, str],
+    image_id: str,
+) -> OciImageInfo:
+    """Declare an OCI image layout of a resolved logical image."""
+    out = declare_out(ctx, None, "image.oci", dir = True)
+    cmd = terminal_image_command(
+        ctx,
+        driver = "archive-oci",
+        exe = tools.archive,
+        image = image,
+        spec = {
+            "compression": compression,
+            "format": "oci",
+            "manifest": None,
+            "oci": {
+                "annotations": annotations,
+                # The OCI image spec takes the architecture names of Go's GOARCH.
+                "architecture": architecture.spelling(arch, "go"),
+                "image_id": image_id,
+                "labels": config_labels,
+                "version": version,
+            },
+            "out": out.as_output(),
+        },
+    )
+    ctx.actions.run(cmd, category = "image_oci", identifier = "oci")
+    return OciImageInfo(layout = out)
+
+OCI_ATTRS = {
+    "annotations": attrs.dict(attrs.string(), attrs.string(), default = {}, doc = "annotations of the OCI image manifest"),
+    "compression": attrs.enum(COMPRESSIONS, default = "none"),
+    # Buck reserves `labels` for the labels of the target itself.
+    "config_labels": attrs.dict(attrs.string(), attrs.string(), default = {}, doc = "labels of the OCI image configuration"),
+    "image_id": attrs.option(attrs.string(), default = None, doc = "the image identity in os-release and in the OCI index; the target name by default"),
+    "_arch": attrs.string(default = architecture.configured()),
 }
 
 def declare_image_snapshot(

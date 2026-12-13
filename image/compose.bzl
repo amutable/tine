@@ -13,8 +13,10 @@ load(
     "ARCHIVE_ATTRS",
     "COMPRESSIONS",
     "ImageArchiveInfo",
+    "OCI_ATTRS",
     "declare_image_archive",
     "declare_image_snapshot",
+    "declare_oci_image",
     "image_snapshot_providers",
 )
 load(
@@ -256,6 +258,57 @@ _archive = rule(
     impl = _archive_impl,
     supports_incoming_transition = True,
     attrs = IMAGE_ATTRS | ARCHIVE_ATTRS | _ROOT_ATTRS | _COMPRESSION_ENABLED_ATTRS,
+)
+
+def _oci_impl(ctx: AnalysisContext) -> list[Provider]:
+    tools = ctx.attrs._tools[ImageToolsInfo]
+    image_id = check_name("oci image_id", ctx.attrs.image_id or ctx.label.name)
+    root = declare_image(
+        ctx,
+        box_dep = ctx.attrs._box,
+        tools = tools,
+        identifier = "root",
+        package_manager = ctx.attrs.package_manager,
+        parent = ctx.attrs.parent[ImageInfo] if ctx.attrs.parent != None else None,
+        install_docs = ctx.attrs.install_docs,
+        install_langs = ctx.attrs.install_langs,
+        ops = generated(ctx.attrs.ops, ctx.attrs.packages + ctx.attrs.package_sets),
+        package_sets = ctx.attrs.package_sets,
+        packages = ctx.attrs.packages,
+        version = ctx.attrs.version,
+    )
+
+    # IMAGE_ID and IMAGE_VERSION go into a layer of their own, like in _disk_impl. When the version
+    # changes, the build re-runs only this layer. The OCI layers below it keep their digests.
+    image = declare_image(
+        ctx,
+        tools = tools,
+        identifier = "identity",
+        ops = [ops.merge_os_release({"IMAGE_ID": image_id, "IMAGE_VERSION": ctx.attrs.version})],
+        parent = root,
+        version = ctx.attrs.version,
+    )
+    info = declare_oci_image(
+        ctx,
+        tools = tools,
+        annotations = ctx.attrs.annotations,
+        arch = ctx.attrs._arch,
+        compression = ctx.attrs.compression if ctx.attrs.compression_enabled else "none",
+        config_labels = ctx.attrs.config_labels,
+        image = image,
+        image_id = image_id,
+        version = ctx.attrs.version,
+    )
+    return image_providers(
+        default_outputs = [info.layout],
+        extra = [info],
+        image = image,
+    )
+
+_oci = rule(
+    impl = _oci_impl,
+    supports_incoming_transition = True,
+    attrs = IMAGE_ATTRS | OCI_ATTRS | _ROOT_ATTRS | _COMPRESSION_ENABLED_ATTRS,
 )
 
 def _extension_impl(ctx: AnalysisContext) -> list[Provider]:
@@ -738,6 +791,28 @@ def archive(
         package_manager = initial_package_manager(package_manager, parent, distro),
         parent = parent,
         version = resolve_version("archive {}".format(name), version),
+        **(distribution.distributed(name, distro, visibility, target_compatible_with) | kwargs),
+    )
+
+def oci(
+    name: str,
+    ops: list[LayerOperationTree] = [],
+    package_manager: str | Select | None = None,
+    parent: str | Select | None = None,
+    version: str | Select | None = None,
+    distro: str | None = None,
+    visibility: list[str] | None = None,
+    target_compatible_with: list[str] | Select | None = None,
+    **kwargs,
+) -> None:
+    """Build one logical image from operations and write it as an OCI image layout."""
+    _oci(
+        name = name,
+        compression_enabled = compression_switch(),
+        ops = flatten_operations(ops),
+        package_manager = initial_package_manager(package_manager, parent, distro),
+        parent = parent,
+        version = resolve_version("oci {}".format(name), version),
         **(distribution.distributed(name, distro, visibility, target_compatible_with) | kwargs),
     )
 

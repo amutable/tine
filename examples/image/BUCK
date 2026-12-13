@@ -37,6 +37,11 @@ export_file(
 )
 
 export_file(
+    name = "oci_check.py",
+    src = "oci_check.py",
+)
+
+export_file(
     name = "reproducibility_check.py",
     src = "reproducibility_check.py",
 )
@@ -110,6 +115,26 @@ image.archive(
     name = "chained",
     parent = ":chained-child.layer",
     format = "tar",
+)
+
+# The OCI image layout of the chained image has one OCI layer per layer of the image.
+image.oci(
+    name = "chained-oci",
+    parent = ":chained-child.layer",
+    compression = "zstd",
+    config_labels = {"org.example.layers": "chained"},
+)
+
+box.sh_test(
+    name = "chained-oci-test",
+    labels = ["image"],
+    box = "@tine//tools:dev.box",
+    script = 'python3 "$@"',
+    args = [
+        "$(location :oci_check.py)",
+        "$(location :chained-oci)",
+    ],
+    distro = _FEDORA,
 )
 
 # A copy of a layer contains the tree of the layer, with the files of its parents.
