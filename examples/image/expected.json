@@ -1,84 +1,84 @@
 {
   "arm64": {
     "boot-demo-preloaded.fedora": {
-      "sha256": "603f12686e7621eb71f11c02893088a08282b859b37a1ff1cb0a3c928cede521"
+      "sha256": "a89655565372a44e2febe3a506bcffdb11af060afc30ca5dc974966f6ea60d44"
     },
     "boot-demo.fedora": {
-      "sha256": "8b504fb7308cb66ce6d3cff258bcd45a14aaba68e7404e276d153f8e6430740a"
+      "sha256": "9b3d1c4cd7867ec63f699daa712521b91f07514ca1b70ca604ed0cf197316453"
     },
     "boot-demo.fedora[boot][initrd]": {
-      "sha256": "6dd1920956afe73b21746546087d62a1f003b333b4276e01f16a364e88849c73"
+      "sha256": "62ab38003f8bccfe22a34b095143febe405445afc087d43bc711b8b2600d1983"
     },
     "boot-demo.fedora[boot][kernel]": {
-      "sha256": "8ee1e336991c55cc4ae63a7a7a1fa9029a4313f0cf25e47da207e1621078d820"
+      "sha256": "8ad2e23729ff1b31e40443ddd0613cf69b4d01f94dd88a0c1b10a1990da8538f"
     },
     "boot-demo.fedora[boot][uki]": {
-      "sha256": "fa8b2324a1b976fc0027e65269cce3a869edaf5c98dd3d19f7aa6f3447b9da6d"
+      "sha256": "f40527400fb8ce33aedd8828ac6f80a6a9a379e8584ce366a3ec02a28b746d2b"
     },
     "boot-demo.fedora[disk-manifest]": {
-      "sha256": "cc101e4683dc185268d4d5bc1c74b4c72fd9711b19c745d9e4c8dda18bca47f5"
+      "sha256": "f23bb5a7bef13a7e491acc62490385eb83643ac118f2b77c7e59954ab08d875c"
     },
     "boot-demo.fedora[manifests][esp]": {
-      "sha256": "c358297f4c673eb779b7dfef0fabc65421796333c1b000a014467cd99736e0d2"
+      "sha256": "5ac4909b41b8dbc884b615f622b75f970fb5f81e64561d8738046612341be365"
     },
     "boot-demo.fedora[manifests][usr]": {
-      "sha256": "af4f10401169ef9f56d7062b2a9612d049d01f85723174adb2fff6d1b9f0999b"
+      "sha256": "98bd2e6294e3459a90ed355c67dbe2f39b80715347a41837ee972d07d2fd3ec0"
     },
     "boot-demo.fedora[partitions][usr-verity]": {
-      "sha256": "5ead153a09120b30f315003920c37a7bd387dfd176cbe1349c8a4c489143252a"
+      "sha256": "597b98c233618b69891f9576bc84b07870ae0ebaf2f1fd04135a056a713108a4"
     },
     "boot-demo.fedora[partitions][usr]": {
-      "sha256": "a1b51ada19c2ed257e9af59a89bf072729c5da960c6c9524f2d06968021ccef9"
+      "sha256": "93da4464476eaec736a186e0808f5acd5513ce65fbf48f384832dd2dd698c6a8"
     },
     "boot-demo.fedora[roothash]": {
-      "sha256": "b16539883f8d40655248b2a71c412ef70a4ed585ab3c0b20f7596b34441b9e16"
+      "sha256": "a06d37e88fc0df14d4fff6908e7f01247a35a33d713e2bba27d1132e54463838"
     },
     "demo-ext.fedora": {
       "sha256": "7e7210307a99f208e876f198e85e4979fd319c5ecb59a30302136f4bf0951525"
     },
     "tine//examples/image-rust-project:hello.fedora[hello-cli]": {
-      "sha256": "ec8a168f13c58ff2bc56a80f0b8d80acd7e30c530b60f82ce2ae1e362dc4ce28"
+      "sha256": "525ad6fb742fdd6143a9934de5fcf6959cfdfd808a62522b474597900bfb8506"
     }
   },
   "x86_64": {
     "boot-demo-preloaded.fedora": {
-      "sha256": "600840b63493e0e1e1b33fca09b2c8dd2a57c0c6bfefdc8f768ea7ef60416690"
+      "sha256": "8f69a8d3502de42985c5e90dd898f91001c4794dc1136a53d24583d5ebf09e4a"
     },
     "boot-demo.fedora": {
-      "sha256": "146b2f0f99e6813250f24285af9f35fe584d46a0b480e475f8000c32497e7d29"
+      "sha256": "e0d4d59a5295be36018ccf70de3719e26efc3126b6ed3a2259f1142a29d6e863"
     },
     "boot-demo.fedora[boot][initrd]": {
-      "sha256": "3016f54434a495380f25ae98f5a5e2129c5fa3ffd2b5240d84f5817880bed463"
+      "sha256": "d14a44cfc9985d4e6d017bf42193f53d612494d9fb787d5dad9b2c7021831b30"
     },
     "boot-demo.fedora[boot][kernel]": {
-      "sha256": "9162d80cf8700562ed464618a956e6d66703133e7b2dcaa712aec4ed778bf63b"
+      "sha256": "85cf79d52fd15878b1e1e16f184a454831d0d1c213ae385f65deaeace6380cdd"
     },
     "boot-demo.fedora[boot][uki]": {
-      "sha256": "de3e83051375ab4f47c65ba25c9139976b4eca13a8e95a08c47a986f20687f53"
+      "sha256": "5b2e7e5f2f2b7ad1ba3b386f56baca3ef22d24713dcb7f43aac1836c905e0140"
     },
     "boot-demo.fedora[disk-manifest]": {
-      "sha256": "6a63ea692fbd918ebd07c6a56240c5ee32b7cce52d6d8ce8a4546115f980160c"
+      "sha256": "daf5b8fbea214b35cfae1d2754845fc5b21b9492a3560d96210344aa54cf2129"
     },
     "boot-demo.fedora[manifests][esp]": {
-      "sha256": "0a97001a6c77699415d1db7efccc57e98e3f5933bf90487a7e550c5dc05e67e7"
+      "sha256": "e3339722bf519743bf976028c71b3649a8913eab628eb445684facaac215a43e"
     },
     "boot-demo.fedora[manifests][usr]": {
-      "sha256": "99ba4533f8c3b551275932734a6b646d6b05459c29097f09f481b84c87e2c53c"
+      "sha256": "e953ecea477d140720b4176b569b9a8f8d588c0c21b584019eb995eb794d59fb"
     },
     "boot-demo.fedora[partitions][usr-verity]": {
-      "sha256": "433c7c95f22a6340c128e87875f97b93cc5d8f2f933dd35d2e58ad947148d954"
+      "sha256": "3ef2cd5dfb998dbdd81a10726018e91de31e40157657e123064cf36faf337656"
     },
     "boot-demo.fedora[partitions][usr]": {
-      "sha256": "6376149155d13926a39e83ddfce683edb098eb1d33c92156496cf5ee664046ea"
+      "sha256": "67f0cfb093c3b5b899e40cfa036dcf30dd3be5063ca8a1b52ed31068508c9305"
     },
     "boot-demo.fedora[roothash]": {
-      "sha256": "5f16da8f15d2d511e097538b46f1ffb5b48c32107e6fb811cc552613ed7811dd"
+      "sha256": "12db14df4545e1b016333fb0c6f6b8dc159b3de268ca5589397e559b4b5eb842"
     },
     "demo-ext.fedora": {
       "sha256": "0788dad114fa8ff3afb55b10ff78fc4d7e47be98977c0015e4738dffe4e9e075"
     },
     "tine//examples/image-rust-project:hello.fedora[hello-cli]": {
-      "sha256": "da5f3759fc57a71b459f4c4f9f5f58d6fb6087b39776d35fc056ed359c53a745"
+      "sha256": "f9af40f94f55af2a4c34af25a66cfad181403e55f6b89be1c735b6fe9c4ac3a0"
     }
   }
 }
