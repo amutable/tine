@@ -169,17 +169,6 @@ def restore(
         metadata(path, obj)
 
 
-def _identities(objects: Sequence[uapi16.Object]) -> dict[str, tuple[uapi16.Object, frozenset[str]]]:
-    """Map each name to its object without the inodeToken and to the names of its hardlink group."""
-    groups = uapi16.hardlink_groups(objects)
-    identities: dict[str, tuple[uapi16.Object, frozenset[str]]] = {}
-    for obj in objects:
-        rest = obj.copy()
-        token = rest.pop("inodeToken", None)
-        identities[obj["name"]] = (rest, frozenset(groups[token]) if token else frozenset())
-    return identities
-
-
 def _with_digests(root: Root, snapshot: uapi16.Snapshot) -> Root:
     names = {obj["name"]: obj["sha256"] for obj in snapshot.objects[1:] if obj["type"] == "reg"}
     digests = {identity(entry.st): names[entry.name] for entry in root.entries() if entry.name in names}
@@ -203,14 +192,14 @@ def delta(snapshot: uapi16.Snapshot, base: int) -> list[str]:
 
     Return the names that the first `base` stores contain and the snapshot does not.
     """
-    inherited = _identities(uapi16.Snapshot(snapshot.stores[:base]).objects[1:])
-    current = _identities(snapshot.objects[1:])
-    changed = {name for name, obj in current.items() if inherited.get(name) != obj}
+    changed, removed = uapi16.compare(
+        uapi16.Snapshot(snapshot.stores[:base]).objects[1:], snapshot.objects[1:]
+    )
     needed = {str(parent) for name in changed for parent in Path(name).parents}
     snapshot.objects = [snapshot.objects[0]] + [
         obj for obj in snapshot.objects[1:] if obj["name"] in changed or obj["name"] in needed
     ]
-    return sorted(inherited.keys() - current.keys())
+    return sorted(removed)
 
 
 @contextmanager
