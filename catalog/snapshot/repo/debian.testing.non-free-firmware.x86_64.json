@@ -3,15 +3,15 @@
     "files": [
       {
         "out": "dists/testing/InRelease",
-        "sha256": "e0002ecc165ee28c4b68803863cb3119fd40358dc0969600169ce7b967bbad3d",
+        "sha256": "a12f1142b813ef557a708f0664f068d3ea07c0e3f503217a78152c050432286b",
         "size": 150773,
-        "url": "https://snapshot.debian.org/archive/debian/20261205T203637Z/dists/testing/InRelease"
+        "url": "https://snapshot.debian.org/archive/debian/20261212T143806Z/dists/testing/InRelease"
       },
       {
         "out": "dists/testing/non-free-firmware/binary-amd64/Packages.xz",
-        "sha256": "a96c119835fb154143dd259dcc22c5c5f37913176559eb65dd6e545c75573336",
-        "size": 11316,
-        "url": "https://snapshot.debian.org/archive/debian/20261205T203637Z/dists/testing/non-free-firmware/binary-amd64/by-hash/SHA256/a96c119835fb154143dd259dcc22c5c5f37913176559eb65dd6e545c75573336"
+        "sha256": "44be8a29354dedc9d52c823392762ba299452ba8511ff0dc64ab2d4e9084eda9",
+        "size": 11312,
+        "url": "https://snapshot.debian.org/archive/debian/20261212T143806Z/dists/testing/non-free-firmware/binary-amd64/by-hash/SHA256/44be8a29354dedc9d52c823392762ba299452ba8511ff0dc64ab2d4e9084eda9"
       }
     ],
     "inline": {}
@@ -65,6 +65,7 @@
     "99590226337000f50fe91fadc32ff399afa0ca0c29ade3b22e1284adf29cdf59": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-intel-misc_20261019-1_all.deb","size":3268296},
     "9d46393322be278016c32fa5c69af654f92c8ede82027701add96af22de0b4a3": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-iwlwifi_20261019-1_all.deb","size":26664344},
     "a05218442da1107906e177c634d03b72f30d8f1232c9fde22d0c2fe248fedea5": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-binaries-qualcomm-sa8775p-ride_0~20261019-1_all.deb","size":11114504},
+    "a17dc03fa2cba992d674f491030f279f66739974de1edf40498d1cdae4f4bb83": {"location":"pool/non-free-firmware/d/dahdi-firmware/dahdi-firmware-nonfree_2.11.1.0.20170917-4_all.deb","size":732516},
     "a58861b60da8dd3f7917b6497baf4180b43f85eed9b02e70ae22907f1872d9eb": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-bnx2x_20261019-1_all.deb","size":1765988},
     "a658b6f8f8d8929251ac41cd4a71bb9148db10a5c5e462092f05b8c5c6c80f79": {"location":"pool/non-free-firmware/l/live-tasks-non-free-firmware/live-task-non-free-firmware-pc_12.0.1_all.deb","size":2224},
     "afcde0b5ec41b6c55293a1b3b50bb1c0b4db4676be59334a974908023148e846": {"location":"pool/non-free-firmware/a/atmel-firmware/atmel-firmware_1.3-7.1_all.deb","size":146648},
@@ -81,7 +82,6 @@
     "cd8b9e3fbbfa156e13658694dd96fcfdc866884657c4b2feb9b1656039c619cb": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-intel-graphics_20261019-1_all.deb","size":8045200},
     "d207f9f382cb8614aca437b8d9ce5deafe28730592efc515b0a3dde02767c592": {"location":"pool/non-free-firmware/l/linux-board-support-package-dragonboard845c/firmware-qcom-dragonboard845c_0~20190529180356-v4-3_all.deb","size":8522324},
     "d42c40b946d0af140f57e8016a501dd0a62248515bc4babf418fa8dcc0d4524c": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-mediatek_20261019-1_all.deb","size":34789180},
-    "d94a55ef7b3ca77757f004153096c0d9ea44b93f51893c7a01eba5b06efe8e8b": {"location":"pool/non-free-firmware/d/dahdi-firmware/dahdi-firmware-nonfree_2.11.1.0.20170917-3.1_all.deb","size":732728},
     "da73bc19cdc71724c66356ba4641612d13e64b13503e0065ef89d35a7b046301": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-binaries-qualcomm-qcm6490-idp_0~20261019-1_all.deb","size":19324},
     "debe421924b9c5d4485cd1609588e09586979e2d0a1987a63d5093860a7f553e": {"location":"pool/non-free-firmware/f/firmware-nonfree/firmware-linux-nonfree_20261019-1_all.deb","size":78048},
     "e063cdbf4d89c739985f4ef62724d99e64c828b96dbc4886f8401a54c6ec1f54": {"location":"pool/non-free-firmware/h/hexagon-dsp-binaries/hexagon-dsp-binaries-qualcomm-lemans-draco-evk_0~20261019-1_all.deb","size":19352},
