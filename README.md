@@ -94,7 +94,7 @@ Check out this repository inside the project, as a pinned git clone, worktree, o
 that directory as the `tine` cell with `init`, then build:
 
 ```sh
-git submodule add https://github.com/amutable-systems/tine tine
+git submodule add https://github.com/amutable/tine tine
 tine/bin/tine init          # write tine.toml, .buckconfig, and .gitignore
 tine/bin/tine buck build //packages/...
 ```
