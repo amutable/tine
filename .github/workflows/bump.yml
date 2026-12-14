@@ -22,6 +22,8 @@ concurrency:
 
 jobs:
   bump:
+    # A fork has no DEPLOY_KEY secret, so the job only runs in the repository of the deploy key.
+    if: github.repository == 'amutable/tine'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # `tine buck run tine//github:configure` puts the DEPLOY_KEY secret into this environment.
