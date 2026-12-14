@@ -179,8 +179,18 @@ every Sunday and open a pull request with the result. The workflows need a proje
 clone the pinned tine on a fresh runner. They also wait for the pull request's CI to start, so the project
 needs a workflow that runs on `pull_request`.
 
-Run the command once. It also sets up the deploy key that the workflows push with, so it needs a `gh`
-login with admin rights on the repository:
+Name the project's GitHub repository in `tine.toml` first:
+
+```toml
+[github]
+repository = "systemd/systemd"
+```
+
+The workflows run their jobs only in that repository. In a fork of the project, the jobs would fail, because
+a fork has no `DEPLOY_KEY` secret.
+
+Run the command once. It also sets up the deploy key that the workflows push with. The command needs a
+`gh` login with admin rights on the repository in `tine.toml`:
 
 ```sh
 bin/tine buck run tine//github:configure
@@ -195,6 +205,19 @@ a copy, delete its `@generated` line first. tine then leaves the file alone, and
 that you copied from tine by hand before you run it. The refresh workflow refreshes the `catalog` cell. If
 the project locks boxes in another package, add the package to the `refresh-catalog` command in the copied
 workflow and delete its `@generated` line.
+
+`tine//github:configure` fails if the `repository` key is missing, or if the repository has another name on
+GitHub, for example after a rename. When `tine bump` moves the tine pin, it also fails without the key if a
+copy still starts with the `@generated` line. By then it has moved the pin, and a second `tine bump` doesn't
+rewrite the copies. Add the key, then rewrite the copies and commit the changes:
+
+```sh
+bin/tine buck run tine//github:update-workflows
+```
+
+If you rename the repository, change the key and run the same command. The copies skip their jobs in a
+repository with any other name, including the bump job that would rewrite them. tine's own bump and refresh
+workflows run only in `amutable/tine`.
 
 If `tine.lock.json` pins a private git repository by its `repository` URL, the workflows need a token for
 it. Create a token with read access to the contents of that one repository, and store it as a secret of the

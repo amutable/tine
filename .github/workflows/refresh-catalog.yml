@@ -22,6 +22,8 @@ concurrency:
 
 jobs:
   refresh-catalog:
+    # A fork has no DEPLOY_KEY secret, so the job only runs in the repository of the deploy key.
+    if: github.repository == 'amutable/tine'
     runs-on: ubuntu-latest
     # The refresh re-snapshots every repository and re-resolves every box.
     timeout-minutes: 20
