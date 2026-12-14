@@ -54,7 +54,8 @@ http.tool(
 - `signing_keys` lists OpenPGP public key files, relative to `tine.lock.json`. This is for a pin
   whose `url` has `SHA256SUMS` and `SHA256SUMS.gpg` sidecar file. `bump` then verifies that the
   signatures match one of the given public keys, and takes the artifact digest from `SHA256SUMS`
-  instead of downloading the artifact itself.
+  instead of downloading the artifact itself. A newer release without these two files, such as a nightly
+  whose build failed, is skipped for the next older one, down to the pinned release.
 - `platforms` has one entry per architecture, named `arm64` and `x86_64`. Buck downloads the entry of the
   architecture that the target is configured for. A rule attribute declared with `attrs.exec_dep()`, such
   as the `toolchain` of `go.package()`, configures the tool for the machine that runs the build.

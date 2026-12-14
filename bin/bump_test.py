@@ -9,6 +9,7 @@ The GitHub API, the release index and the downloads are stubbed, so every kind o
 """
 
 import contextlib
+import email.message
 import http.client
 import io
 import json
@@ -16,6 +17,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import urllib.error
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast, override
@@ -357,6 +359,15 @@ class UrlPin(unittest.TestCase):
         )
         self.assertEqual(self.downloads, ["https://go.dev/dl/go1.27.10.linux-amd64.tar.gz"])
 
+    def test_fails_on_a_missing_artifact_of_the_newest_release(self) -> None:
+        # Without signing_keys, a missing artifact means a broken pin rather than a failed build.
+        missing = bump._NotFound("https://go.dev/dl/go1.27.10.linux-amd64.tar.gz: HTTP Error 404: Not Found")
+        with (
+            mock.patch.object(self, "download", side_effect=missing),
+            self.assertRaisesRegex(SystemExit, "go1.27.10.linux-amd64.tar.gz: HTTP Error 404"),
+        ):
+            self.bump(self.pin("go1.27.2", sha256="ab" * 32, size=1))
+
     def test_leaves_a_release_that_has_not_moved(self) -> None:
         pin = self.pin("go1.27.10", sha256="ab" * 32, size=1)
         self.assertEqual(self.bump(pin), pin)
@@ -455,6 +466,7 @@ class SignedUrlPin(unittest.TestCase):
         self.data = self.root / "tine.lock.json"
         (self.root / "keys").mkdir()
         (self.root / "keys" / "release.asc").write_text("a key\n")
+        self.index = "v1.0/ v2.0/"
         self.files = {f"{self.BASE}/v2.0/SHA256SUMS.gpg": b"\x89 a signature"}
         self.set_sums(self.SUMS)
         self.verified = 0
@@ -464,6 +476,11 @@ class SignedUrlPin(unittest.TestCase):
     def set_sums(self, text: str) -> None:
         self.sums = text
         self.files[f"{self.BASE}/v2.0/SHA256SUMS"] = text.encode()
+
+    def fetch(self, url: str) -> bytes:
+        if url not in self.files:
+            raise bump._NotFound(f"{url}: HTTP Error 404: Not Found")
+        return self.files[url]
 
     def run_sqv(self, command: list[str], **_: object) -> subprocess.CompletedProcess[None]:
         self.sqv.append(command)
@@ -492,13 +509,14 @@ class SignedUrlPin(unittest.TestCase):
     def bump(self, pins: Mapping[str, object], verified: bool = True) -> dict[str, Any]:
         self.verified = int(verified)
         self.data.write_text(json.dumps(pins, indent=2) + "\n")
+        self.printed = io.StringIO()
         with (
-            mock.patch.object(bump, "_read", return_value="v1.0/ v2.0/"),
-            mock.patch.object(bump, "_fetch", side_effect=self.files.__getitem__),
+            mock.patch.object(bump, "_read", return_value=self.index),
+            mock.patch.object(bump, "_fetch", side_effect=self.fetch),
             mock.patch.object(bump.subprocess, "run", side_effect=self.run_sqv),
             mock.patch.object(bump, "_size", side_effect=self.size),
             mock.patch.object(bump, "_download", side_effect=AssertionError("downloaded an artifact")),
-            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stdout(self.printed),
         ):
             bump.main(self.data, None, ["--all"])
         return cast(dict[str, Any], json.loads(self.data.read_text()))
@@ -535,6 +553,33 @@ class SignedUrlPin(unittest.TestCase):
     def test_verifies_the_sums_of_a_release_once(self) -> None:
         self.bump({"disk": self.pin(), "ami": self.pin()})
         self.assertEqual(len(self.sqv), 1)
+
+    def test_skips_a_newer_release_without_sums(self) -> None:
+        # The build of 3.0 failed, so its directory has no SHA256SUMS.
+        self.index = "v1.0/ v2.0/ v3.0/"
+        pin = self.bump({"os": self.pin()})["os"]
+        self.assertEqual(pin["release"], "2.0")
+        self.assertEqual(pin["platforms"]["arm64"]["artifact"], "v2.0/OS_2.0_arm64.raw.zst")
+        self.assertIn(
+            f"os: skipping 3.0: {self.BASE}/v3.0/SHA256SUMS: HTTP Error 404", self.printed.getvalue()
+        )
+
+    def test_skips_a_newer_release_without_a_signature(self) -> None:
+        del self.files[f"{self.BASE}/v2.0/SHA256SUMS.gpg"]
+        self.assertEqual(self.bump({"os": self.pin()})["os"], self.pin())
+
+    def test_stays_on_the_pinned_release_when_no_newer_one_has_sums(self) -> None:
+        self.index = "v1.0/ v3.0/"
+        self.assertEqual(self.bump({"os": self.pin()})["os"], self.pin())
+        self.assertTrue(self.printed.getvalue().endswith("os: 1.0 is up to date\n"))
+        self.assertEqual(self.sqv, [])
+
+    def test_fails_on_a_pinned_release_without_sums(self) -> None:
+        # Filling in the digests of the pinned release has no other release to fall back to.
+        pin = self.pin(release="3.0", platforms={"arm64": {"artifact": "v3.0/OS_3.0_arm64.raw.zst"}})
+        self.index = "v3.0/"
+        with self.assertRaisesRegex(SystemExit, "v3.0/SHA256SUMS: HTTP Error 404"):
+            self.bump({"os": pin})
 
     def test_fails_on_a_signature_by_no_declared_key(self) -> None:
         with self.assertRaisesRegex(SystemExit, "SHA256SUMS: no valid signature by .*release.asc"):
@@ -603,6 +648,20 @@ class Download(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "https://example.com/a: the server states no size"),
         ):
             bump._size("https://example.com/a")
+
+    def test_tells_a_missing_file_from_other_failures(self) -> None:
+        def error(code: int) -> urllib.error.HTTPError:
+            return urllib.error.HTTPError("https://example.com/a", code, "", email.message.Message(), None)
+
+        with (
+            mock.patch.object(bump, "urlopen", side_effect=error(404)),
+            self.assertRaisesRegex(bump._NotFound, "^https://example.com/a: HTTP Error 404"),
+        ):
+            bump._read("https://example.com/a")
+        with mock.patch.object(bump, "urlopen", side_effect=error(503)):
+            with self.assertRaisesRegex(ValueError, "HTTP Error 503") as raised:
+                bump._read("https://example.com/a")
+        self.assertNotIsInstance(raised.exception, bump._NotFound)
 
     def test_names_the_url_of_a_broken_transfer(self) -> None:
         response = self.response(b"", error=http.client.IncompleteRead(b""))
