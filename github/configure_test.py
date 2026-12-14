@@ -52,7 +52,8 @@ stdin = sys.stdin.read() if "--input" in sys.argv or sys.argv[1:3] == ["secret",
 if os.environ.get("FAKE_GH_FAIL") and command.startswith(os.environ["FAKE_GH_FAIL"]):
     sys.exit(1)
 if sys.argv[1:3] == ["repo", "view"]:
-    print(json.dumps({"nameWithOwner": "o/r", "defaultBranchRef": {"name": "main"}}))
+    info = {"nameWithOwner": "o/r", "defaultBranchRef": {"name": "main"}}
+    print(json.dumps(info | {"viewerPermission": state.get("permission", "ADMIN")}))
 elif command == "api repos/o/r/environments/self/deployment-branch-policies":
     print(json.dumps({"branch_policies": state["policies"]}))
 elif sys.argv[1:4] == ["api", "--method", "POST"]:
@@ -121,6 +122,19 @@ class SetupDeployKeyTest(unittest.TestCase):
                 self.setup(rotate=True)
         state = self.read_state()
         self.assertIn(state["secrets"][configure.SECRET], [key["id"] for key in state["keys"]])
+
+    def test_a_login_without_admin_rights_changes_nothing(self) -> None:
+        # Only an admin can create the environment and the deploy key. A gh login with write rights must
+        # fail with a message that names the missing rights, before it makes any change on GitHub.
+        self.write_state({"calls": [], "policies": [], "keys": [], "secrets": {}, "permission": "WRITE"})
+        with self.assertRaises(SystemExit) as raised:
+            self.setup()
+        self.assertIn("needs admin rights on o/r", str(raised.exception))
+        self.assertIn("only has write rights", str(raised.exception))
+        state = self.read_state()
+        self.assertEqual([call.split()[:2] for call in state["calls"]], [["repo", "view"]])
+        self.assertEqual(state["policies"], [])
+        self.assertEqual(state["keys"], [])
 
 
 class ProjectTest(unittest.TestCase):

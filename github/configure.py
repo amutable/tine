@@ -176,9 +176,17 @@ def setup_deploy_key(gh: str, root: Path, rotate: bool) -> None:
             [gh, *args], cwd=root, check=True, input=stdin, stdout=subprocess.PIPE, text=True
         ).stdout
 
-    info = json.loads(run("repo", "view", "--json", "nameWithOwner,defaultBranchRef"))
+    info = json.loads(run("repo", "view", "--json", "nameWithOwner,defaultBranchRef,viewerPermission"))
     repo = info["nameWithOwner"]
     default_branch = info["defaultBranchRef"]["name"]
+    # GitHub answers 404 when a login without admin rights creates the environment. The 404 doesn't say
+    # that admin rights are missing.
+    if info["viewerPermission"] != "ADMIN":
+        permission = info["viewerPermission"].lower()
+        fail(
+            f"setting up the deploy key needs admin rights on {repo}, but the gh login only has {permission}"
+            " rights; ask an admin of the repository to run tine//github:configure"
+        )
 
     # Only a workflow on the default branch can read the secrets of the environment. A workflow on the
     # branch of a pull request therefore cannot read the deploy key.
