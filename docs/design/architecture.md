@@ -431,12 +431,12 @@ replaces the committed file, or, for `verify-catalog`, compares in memory and le
 found it.
 
 The catalog tool asks Buck for the selected package's canonical targets and derives the snapshot directory
-from their canonical cell and package. `--box` limits which box transactions are resolved, and scopes
-the repositories refreshed to those the selected boxes depend on. The pins stay where they are, so a box
+from their canonical cell and package. `--box` limits which box transactions are resolved, and scopes the
+repositories refreshed to those of the releases of the selected boxes. The pins stay where they are, so a box
 whose package list changed re-resolves in place; `--advance` first moves each selected pin to the newest
 snapshot its mirror offers. A refresh writes as it goes, since the advanced pin is what the snapshots are
-taken at and a snapshot has to be on disk before the box reading it resolves, so a failed one restores
-every file it wrote: the advanced pin beside the old snapshots would build neither catalog.
+taken at and a snapshot has to be on disk before the box reading it resolves, so a failed one restores every
+file it wrote: the advanced pin beside the old snapshots would build neither catalog.
 
 A committed box lock retains any package transport needed to build that exact transaction. The repository
 package pool combines those retained transports with its current snapshot, so every intermediate refresh

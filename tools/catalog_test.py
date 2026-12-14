@@ -227,7 +227,7 @@ class Plan(unittest.TestCase):
                 catalog, "_targets_with_label", side_effect=lambda _catalog, label: labelled[label]
             ),
             mock.patch.object(
-                catalog, "_repositories_for_boxes", return_value=["catalog//:fedora.repository"]
+                catalog, "_repositories_for_locks", return_value=["catalog//:fedora.repository"]
             ),
             mock.patch.object(catalog, "_catalog_directory", return_value=Path("catalog")),
         ):
