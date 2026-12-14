@@ -18,8 +18,7 @@ on:
     types: [labeled]
 
 permissions:
-  actions: read
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: update-reproducibility-${{ github.event.pull_request.number }}
@@ -31,6 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: self
+    permissions:
+      actions: read # the job finds the failed CI run and downloads its artifacts
+      pull-requests: write # the job removes the label from the pull request
     env:
       GH_TOKEN: ${{ github.token }}
       HEAD_REF: ${{ github.event.pull_request.head.ref }}
