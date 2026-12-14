@@ -532,10 +532,15 @@ def _select_boxes(all_resolves: list[str], selected_boxes: list[str] | None) -> 
     return [target for target in all_resolves if _box_lock_parts(target)[0] in selected]
 
 
-def _repositories_for_boxes(boxes: list[str]) -> list[str]:
-    """Remote repository targets reachable from the given box targets."""
-    box_set = " ".join(boxes)
-    query = f"attrfilter(labels, '{REMOTE_REPOSITORY_LABEL}', deps(set({box_set})))"
+def _repositories_for_locks(locks: list[str]) -> list[str]:
+    """Remote repository targets that the given lock targets resolve against."""
+    # A lock resolves against the repository universe of its release and nothing else. Its other
+    # dependencies, such as its resolver box or the lock of its parent, can depend on the repositories of
+    # another release. With --advance, snapshotting the repositories of the other release would move its
+    # pins without re-resolving its locks.
+    releases = f"kind('^_os_release$', deps(set({' '.join(locks)}), 1))"
+    universes = f"kind('^_repository_universe$', deps({releases}, 1))"
+    query = f"attrfilter(labels, '{REMOTE_REPOSITORY_LABEL}', deps({universes}))"
     return sorted(buck_output("uquery", query).split())
 
 
@@ -545,7 +550,7 @@ def _plan(
     """Pick what to refresh.
 
     Without a selection, everything is refreshed. Selecting boxes also scopes the snapshotted
-    repositories to those the boxes depend on, so a partial refresh or verify never touches a
+    repositories to those of the boxes' releases, so a partial refresh or verify never touches a
     repository outside the selection. `go` selects every go.releases target, alone or beside the
     selected boxes.
     """
@@ -559,7 +564,7 @@ def _plan(
         go_releases = all_go_releases
     else:
         resolves = [] if selected_boxes is None else _select_boxes(all_resolves, selected_boxes)
-        snapshots = _repositories_for_boxes(resolves) if resolves else []
+        snapshots = _repositories_for_locks(resolves) if resolves else []
         go_releases = all_go_releases if go else []
     targets = all_resolves + snapshots + all_go_releases
     if not targets:
@@ -636,7 +641,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument(
         "--box",
         action="append",
-        help="only (re)resolve these boxes and snapshot the repositories they depend on; default: all",
+        help="only (re)resolve these boxes and snapshot the repositories of their releases; default: all",
     )
     p.add_argument(
         "--go",
