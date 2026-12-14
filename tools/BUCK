@@ -98,6 +98,8 @@ box.new(
         # the license headers lint, see the `reuse` alias below
         "reuse",
         "sed",
+        # examples/image/oci_check.py runs umoci to unpack the layouts that image.oci writes.
+        "umoci",
     ]
     + distribution.select({
         "arch": [
