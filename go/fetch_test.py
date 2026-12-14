@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
 # SPDX-License-Identifier: MPL-2.0
 
-"""Tests for the files the Go module fetch stages.
+"""Tests for the files the Go module fetch stages, and for the module cache it leaves.
 
 buck test tine//go:test
 """
@@ -59,3 +59,49 @@ class TestStage(unittest.TestCase):
             self._staged(),
             {"go.mod": "go.mod", "go.sum": "go.sum", "internal/api/go.mod": "internal/api/go.mod"},
         )
+
+
+class TestNormalize(unittest.TestCase):
+    @override
+    def setUp(self) -> None:
+        self.cache = Path(
+            self.enterContext(tempfile.TemporaryDirectory(prefix="go-fetch-test.", dir="/var/tmp"))
+        )
+        self.versions = self.cache / "cache/download/github.com/!burnt!sushi/toml/@v"
+        self.versions.mkdir(parents=True)
+
+    def test_an_info_file_contains_only_its_version(self) -> None:
+        # go stores a `.info` file as the source served it, with fields that differ between sources. Write
+        # `.info` files with a commit time and a VCS origin, one of them for an escaped version with
+        # uppercase letters, and check that only the unescaped version is left. `.mod` files stay as they
+        # are.
+        served = '{"Version":"v1.3.2","Time":"2023-06-08T06:13:44Z","Origin":{"VCS":"git"}}'
+        (self.versions / "v1.3.2.info").write_text(served, encoding="utf-8")
+        (self.versions / "v1.4.0-!r!c1.info").write_text('{"Version":"v1.4.0-RC1"}\n', encoding="utf-8")
+        (self.versions / "v1.3.2.mod").write_text(served, encoding="utf-8")
+
+        fetch.normalize(self.cache)
+
+        self.assertEqual((self.versions / "v1.3.2.info").read_text(encoding="utf-8"), '{"Version":"v1.3.2"}')
+        self.assertEqual(
+            (self.versions / "v1.4.0-!r!c1.info").read_text(encoding="utf-8"), '{"Version":"v1.4.0-RC1"}'
+        )
+        self.assertEqual((self.versions / "v1.3.2.mod").read_text(encoding="utf-8"), served)
+
+    def test_repository_clones_and_checksum_tiles_are_removed(self) -> None:
+        # A module that go fetches from its repository leaves a clone below `cache/vcs`, and a lookup in
+        # the checksum database leaves tiles below `cache/download/sumdb`. Create both, and check that
+        # they are gone while the module files stay.
+        clone = self.cache / "cache/vcs/0123abcd"
+        clone.mkdir(parents=True)
+        (clone / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        tile = self.cache / "cache/download/sumdb/sum.golang.org/tile/8/0/000"
+        tile.parent.mkdir(parents=True)
+        tile.write_bytes(b"a tile")
+        (self.versions / "v1.3.2.mod").write_text("module github.com/BurntSushi/toml\n", encoding="utf-8")
+
+        fetch.normalize(self.cache)
+
+        self.assertFalse((self.cache / "cache/vcs").exists())
+        self.assertFalse((self.cache / "cache/download/sumdb").exists())
+        self.assertTrue((self.versions / "v1.3.2.mod").is_file())

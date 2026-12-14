@@ -17,8 +17,11 @@ each module it replaces with a directory determine the build list, so no Go sour
 this action. The resulting module cache doubles as the file:// proxy the offline build reads.
 """
 
+import contextlib
 import filecmp
+import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -60,6 +63,28 @@ def stage(spec: Spec, tree: Path) -> Path:
     module = (tree / spec["mod"]).parent
     shutil.copy(spec["sum"], module / "go.sum")
     return module
+
+
+def normalize(module_cache_dir: Path) -> None:
+    """Remove the files from the module cache that depend on where go fetched each module.
+
+    The module cache is the action's output. A module that go fetches from its repository leaves a clone
+    below `cache/vcs`, and a lookup in the checksum database leaves tiles below `cache/download/sumdb`. The
+    offline build reads neither. go doesn't check a `.info` file against go.sum or the checksum database,
+    and proxy.golang.org and the module's repository write different `Time` and `Origin` fields into it.
+    Every `.info` file is rewritten to contain only its version.
+    """
+    download = module_cache_dir / "cache" / "download"
+    for directory in (module_cache_dir / "cache" / "vcs", download / "sumdb"):
+        # Any other error fails the fetch, because a directory that stays behind makes the output depend on
+        # where go fetched the modules.
+        with contextlib.suppress(FileNotFoundError):
+            shutil.rmtree(directory)
+    for path in download.glob("**/@v/*.info"):
+        # The file name contains the version in the proxy protocol's escaped form, which writes an
+        # uppercase letter as `!` and its lowercase.
+        version = re.sub(r"!([a-z])", lambda match: match[1].upper(), path.name.removesuffix(".info"))
+        path.write_text(json.dumps({"Version": version}, separators=(",", ":")), encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -109,6 +134,8 @@ def main(argv: list[str] | None = None) -> None:
             "go-fetch: go.sum is missing go.mod hashes of the module graph; "
             "run `go mod tidy` and commit the result"
         )
+
+    normalize(module_cache_dir)
 
 
 if __name__ == "__main__":
