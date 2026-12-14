@@ -225,6 +225,10 @@ def _bump_tool(
     return (previous, tag) if changed else None
 
 
+class _NotFound(ValueError):
+    """The server has no file at the URL."""
+
+
 def _chunks(url: str) -> Iterator[bytes]:
     """Yield the body of `url`, and fail when the transfer stalls or ends early."""
     deadline = time.monotonic() + _DEADLINE
@@ -238,7 +242,8 @@ def _chunks(url: str) -> Iterator[bytes]:
                 if time.monotonic() > deadline:
                     raise ValueError(f"{url}: the download took longer than {_DEADLINE} seconds")
     except (OSError, http.client.HTTPException) as error:
-        raise ValueError(f"{url}: {error}") from error
+        missing = isinstance(error, urllib.error.HTTPError) and error.code == http.HTTPStatus.NOT_FOUND
+        raise (_NotFound if missing else ValueError)(f"{url}: {error}") from error
     # read() returns an empty chunk instead of failing when the connection closes before the end of the
     # body. A digest of the truncated body would make Buck reject every later download.
     if expected is not None and received != int(expected):
@@ -381,8 +386,9 @@ def _bump_url(
     """Resolve the newest release in the pin's index and rewrite its per-platform pins.
 
     Returns the (old, new) releases when anything changed, else None. A pin without `releases` keeps
-    its release, and only gets the digests and sizes it is missing. The paths in `signing_keys` are
-    relative to `keys_root`.
+    its release, and only gets the digests and sizes it is missing. With `signing_keys`, a newer
+    release without a signed SHA256SUMS (in-progress or failed) tries older ones down to the curent pin.
+    The paths in `signing_keys` are relative to `keys_root`.
     """
     previous = _string(spec.get("release"), f"{name}.release")
     keys = tuple(
@@ -392,7 +398,7 @@ def _bump_url(
     for key in keys:
         if not key.is_file():
             raise ValueError(f"{name}: signing key {key} does not exist")
-    tag = previous
+    newer: list[str] = []
     if "releases" in spec:
         releases = _object(spec["releases"], f"{name}.releases")
         index = _string(releases.get("url"), f"{name}.releases.url")
@@ -400,10 +406,28 @@ def _bump_url(
         found = {match.group() for match in pattern.finditer(_read(index))}
         if not found:
             raise ValueError(f"{index} contains no release that matches /{pattern.pattern}/")
+
         # Two spellings of one version, such as v1.2.4 and 1.2.4, have the same key. The spelling itself
-        # breaks the tie, so that the choice doesn't depend on the order of the set.
-        tag = max(found, key=lambda release: (_version_key(release), release))
-    pins = _platform_pins(name, spec, previous, tag, keys, signed_sums)
+        # breaks the tie, so that the order doesn't depend on the order of the set.
+        def rank(release: str) -> tuple[list[int], str]:
+            return _version_key(release), release
+
+        newer = sorted(
+            (release for release in found if rank(release) > rank(previous)), key=rank, reverse=True
+        )
+    for tag in newer:
+        try:
+            pins = _platform_pins(name, spec, previous, tag, keys, signed_sums)
+            break
+        except _NotFound as error:
+            # With keys, the only files that bump fetches are SHA256SUMS{,.gpg}, and an upstream publishes
+            # neither for a release whose build failed. Any other missing file is a broken pin.
+            if not keys:
+                raise
+            print(f"{name}: skipping {tag}: {error}")
+    else:
+        tag = previous
+        pins = _platform_pins(name, spec, previous, tag, keys, signed_sums)
     moved = tag != previous
     platforms = _object(spec.get("platforms"), f"{name}.platforms")
     platforms.update(pins)
