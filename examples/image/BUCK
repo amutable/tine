@@ -133,6 +133,7 @@ box.sh_test(
     args = [
         "$(location :oci_check.py)",
         "$(location :chained-oci)",
+        "$(location :chained-oci[manifest])",
     ],
     distro = _FEDORA,
 )
