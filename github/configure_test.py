@@ -44,6 +44,20 @@ FIRMWARE = "https://github.com/acme/firmware"
 # REAL_WORKFLOWS contains tine's own workflows.
 REAL_WORKFLOWS = Path(os.environ["TINE_WORKFLOWS"]) / configure.WORKFLOWS
 
+
+def permissions(text: str, indent: str) -> list[str]:
+    """Return the entries of the first `permissions:` block at `indent` in the workflow `text`."""
+    lines = text.splitlines()
+    start = lines.index(f"{indent}permissions:") + 1
+    entries = []
+    for line in lines[start:]:
+        if not line.startswith(f"{indent}  "):
+            break
+        if entry := line.partition("#")[0].strip():
+            entries.append(entry)
+    return entries
+
+
 # A gh that answers like GitHub for one repository. It keeps the repository's deploy keys and secrets
 # in the JSON file that FAKE_GH_STATE names, and fails the command that FAKE_GH_FAIL names.
 FAKE_GH = """
@@ -256,6 +270,22 @@ class ProjectTest(unittest.TestCase):
             self.assertIn("uses: ./tine/.github/actions/gh-runner-setup ", text)
             self.assertIn("    if: github.repository == 'acme/os'\n", text)
             self.assertNotIn(configure.REPOSITORY, text)
+
+    def test_copies_of_the_real_workflows_grant_write_permissions_to_the_job(self) -> None:
+        # OpenSSF Scorecard flags write permissions at the workflow level. Copy tine's real workflows,
+        # and check that each copy grants only read permissions at the workflow level. The permissions
+        # of a job replace the permissions of the workflow, so check that the job lists every
+        # permission that pull_request.py needs.
+        self.add_catalog("catalog")
+        self.sources = REAL_WORKFLOWS
+        self.write()
+        for name in configure.NAMES:
+            text = (self.workflows / f"{name}.yml").read_text()
+            self.assertEqual(permissions(text, ""), ["contents: read"])
+            self.assertEqual(
+                permissions(text, "    "),
+                ["actions: read", "contents: read", "issues: write", "pull-requests: write"],
+            )
 
     def test_rejects_bad_repositories(self) -> None:
         # The repository goes between single quotes in a GitHub expression. Check that configure refuses

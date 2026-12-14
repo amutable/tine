@@ -10,12 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  # pull_request.py reads the workflow runs of the pull request to wait for its first CI run.
-  actions: read
-  # pull_request.py pushes with the deploy key, so this token only needs to read.
   contents: read
-  issues: write
-  pull-requests: write
 
 concurrency:
   group: refresh-catalog
@@ -29,6 +24,13 @@ jobs:
     timeout-minutes: 20
     # `tine buck run tine//github:configure` puts the DEPLOY_KEY secret into this environment.
     environment: self
+    # The permissions of a job replace the permissions of the workflow. The job therefore lists every
+    # permission that pull_request.py needs.
+    permissions:
+      actions: read # pull_request.py waits for the first CI run of the pull request
+      contents: read # pull_request.py pushes with the deploy key, so this token only needs to read
+      issues: write # pull_request.py creates its label, and opens an issue when the command fails
+      pull-requests: write # pull_request.py opens the pull request
     steps:
       - name: Clone repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
