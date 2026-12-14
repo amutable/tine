@@ -337,6 +337,41 @@ def _move_strip_prefix(entry: dict[str, Any], description: str, previous: str, t
         entry["strip_prefix"] = _replace_release(prefix, previous, tag)
 
 
+def _platform_pins(
+    name: str,
+    spec: dict[str, Any],
+    previous: str,
+    tag: str,
+    keys: tuple[Path, ...],
+    signed_sums: Callable[[str, tuple[Path, ...]], dict[str, str]],
+) -> dict[str, dict[str, Any]]:
+    """Return the platform entries of release `tag` that differ from the pinned ones, by architecture."""
+    url = _string(spec.get("url"), f"{name}.url")
+    pins: dict[str, dict[str, Any]] = {}
+    for arch, raw_entry in _object(spec.get("platforms"), f"{name}.platforms").items():
+        entry = _object(raw_entry, f"{name} platform {arch}")
+        artifact = _string(entry.get("artifact"), f"artifact for {name} platform {arch}")
+        if tag == previous and "sha256" in entry and "size" in entry:
+            continue
+        new_artifact = _replace_release(artifact, previous, tag)
+        # An index can be any page, so bump can't count on it to list digests. An artifact whose name
+        # doesn't contain the release can still change with the release, so it is fetched again too.
+        download = f"{url}/{new_artifact}"
+        if keys:
+            directory, _, file = download.rpartition("/")
+            digest = signed_sums(directory, keys).get(file)
+            if digest is None:
+                raise ValueError(f"{directory}/SHA256SUMS lists no {file}")
+            # Not signed, but a wrong size only fails Buck's download.
+            size = _size(download)
+        else:
+            digest, size = _download(download)
+        pin = {**entry, "artifact": new_artifact, "sha256": digest, "size": size}
+        _move_strip_prefix(pin, f"{name} platform {arch}", previous, tag)
+        pins[arch] = pin
+    return pins
+
+
 def _bump_url(
     name: str,
     spec: dict[str, Any],
@@ -349,8 +384,6 @@ def _bump_url(
     its release, and only gets the digests and sizes it is missing. The paths in `signing_keys` are
     relative to `keys_root`.
     """
-    url = _string(spec.get("url"), f"{name}.url")
-    platforms = _object(spec.get("platforms"), f"{name}.platforms")
     previous = _string(spec.get("release"), f"{name}.release")
     keys = tuple(
         keys_root / _string(key, f"{name}.signing_keys entry")
@@ -370,33 +403,12 @@ def _bump_url(
         # Two spellings of one version, such as v1.2.4 and 1.2.4, have the same key. The spelling itself
         # breaks the tie, so that the choice doesn't depend on the order of the set.
         tag = max(found, key=lambda release: (_version_key(release), release))
+    pins = _platform_pins(name, spec, previous, tag, keys, signed_sums)
     moved = tag != previous
-    changed = False
-    for arch, raw_entry in platforms.items():
-        entry = _object(raw_entry, f"{name} platform {arch}")
-        artifact = _string(entry.get("artifact"), f"artifact for {name} platform {arch}")
-        if not moved and "sha256" in entry and "size" in entry:
-            continue
-        new_artifact = _replace_release(artifact, previous, tag)
-        # An index can be any page, so bump can't count on it to list digests. An artifact whose name
-        # doesn't contain the release can still change with the release, so it is fetched again too.
-        download = f"{url}/{new_artifact}"
-        if keys:
-            directory, _, file = download.rpartition("/")
-            digest = signed_sums(directory, keys).get(file)
-            if digest is None:
-                raise ValueError(f"{directory}/SHA256SUMS lists no {file}")
-            # Not signed, but a wrong size only fails Buck's download.
-            size = _size(download)
-        else:
-            digest, size = _download(download)
-        changed = True
-        entry["artifact"] = new_artifact
-        entry["sha256"] = digest
-        entry["size"] = size
-        _move_strip_prefix(entry, f"{name} platform {arch}", previous, tag)
+    platforms = _object(spec.get("platforms"), f"{name}.platforms")
+    platforms.update(pins)
     spec["release"] = tag
-    if not changed:
+    if not pins:
         print(f"{name}: {tag} is up to date")
         return None
     print(f"{name}: updated {previous} -> {tag}" if moved else f"{name}: pinned the digests of {tag}")
