@@ -51,7 +51,7 @@ class CheckOut(unittest.TestCase):
         self.out = self.scratch / "packaging"
 
     def check_out(self, pin: object) -> None:
-        self.check_out_pins({"fedora": pin, "centos": self.pin(self.other) | {"branch": "c10s"}})
+        self.check_out_pins({"fedora": pin, "centos": self.pin(self.other) | {"ref": "refs/heads/c10s"}})
 
     def check_out_pins(self, pins: object, subdir: str | None = None) -> None:
         path = self.scratch / "checkout" / "packaging.json"
@@ -60,7 +60,7 @@ class CheckOut(unittest.TestCase):
         packaging.check_out(path, "fedora", self.out, subdir)
 
     def pin(self, commit: str) -> dict[str, str]:
-        return {"url": self.upstream.as_uri(), "branch": "rawhide", "commit": commit}
+        return {"repository": self.upstream.as_uri(), "ref": "refs/heads/rawhide", "commit": commit}
 
     def test_the_pinned_commit_is_checked_out_without_its_repository(self) -> None:
         self.check_out(self.pin(self.first))
@@ -75,8 +75,9 @@ class CheckOut(unittest.TestCase):
     def test_a_malformed_pin_names_its_file(self) -> None:
         for pin in (
             [],
-            {"url": self.upstream.as_uri(), "commit": self.first},
+            {"repository": self.upstream.as_uri(), "commit": self.first},
             self.pin(self.first) | {"ref": ""},
+            self.pin(self.first) | {"branch": "rawhide"},
         ):
             with (
                 self.subTest(pin=pin),
@@ -92,13 +93,13 @@ class CheckOut(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "packaging.json: the packaging pin has no entry for fedora"):
             self.check_out_pins({"centos": self.pin(self.first)})
 
-    def test_the_commit_must_be_on_the_branch(self) -> None:
-        with self.assertRaisesRegex(SystemExit, f"commit {self.other} is not on branch rawhide"):
+    def test_the_commit_must_be_on_the_ref(self) -> None:
+        with self.assertRaisesRegex(SystemExit, f"commit {self.other} is not on refs/heads/rawhide"):
             self.check_out(self.pin(self.other))
 
-    def test_a_relative_url_names_a_repository_in_the_working_directory(self) -> None:
+    def test_a_relative_repository_is_in_the_working_directory(self) -> None:
         with contextlib.chdir(self.scratch):
-            self.check_out(self.pin(self.first) | {"url": "rpms/hello"})
+            self.check_out(self.pin(self.first) | {"repository": "rpms/hello"})
         self.assertEqual((self.out / "fix.patch").read_text(), "first\n")
 
     def test_a_symlink_at_the_top_of_the_tree_fails(self) -> None:
@@ -117,7 +118,7 @@ class CheckOut(unittest.TestCase):
         git(self.upstream, "commit", "--quiet", "--message", "debian")
         pin = self.pin(git(self.upstream, "rev-parse", "HEAD"))
         with contextlib.chdir(self.scratch):
-            self.check_out_pins({"fedora": pin | {"url": "rpms/hello"}}, subdir="debian")
+            self.check_out_pins({"fedora": pin | {"repository": "rpms/hello"}}, subdir="debian")
         self.assertEqual([path.name for path in self.out.iterdir()], ["debian"])
         self.assertEqual((self.out / "debian" / "rules").read_text(), "rules\n")
 
@@ -125,9 +126,9 @@ class CheckOut(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "contains no directory debian"):
             self.check_out_pins({"fedora": self.pin(self.first)}, subdir="debian")
 
-    def test_a_missing_branch_names_the_pin(self) -> None:
-        with self.assertRaisesRegex(SystemExit, "packaging.json: cannot fetch branch f41"):
-            self.check_out(self.pin(self.first) | {"branch": "f41"})
+    def test_a_missing_ref_names_the_pin(self) -> None:
+        with self.assertRaisesRegex(SystemExit, "packaging.json: cannot fetch refs/heads/f41"):
+            self.check_out(self.pin(self.first) | {"ref": "refs/heads/f41"})
 
 
 if __name__ == "__main__":

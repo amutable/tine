@@ -1,7 +1,7 @@
 {
   "fedora": {
-    "url": "examples/package/rpm/hello-packaging.bundle",
-    "branch": "rawhide",
+    "repository": "examples/package/rpm/hello-packaging.bundle",
+    "ref": "refs/heads/rawhide",
     "commit": "ff16cc891d9bb222407e3edc73566a2eff00a570"
   }
 }

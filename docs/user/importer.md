@@ -241,26 +241,31 @@ the package to the path of a pin file in its checkout:
 
 The pin file is a JSON object that maps each distro to its pin. A branch under `packages/<distro>/` uses
 the entry of its distro, so the branches of every distro can share one pin file. An entry is a JSON object
-with the string keys `url`, `branch` and `commit`, and no other keys:
+with the string keys `repository`, `ref` and `commit`, and no other keys. A git pin in `tine.lock.json` has
+the same keys:
 
 ```json
 {
   "fedora": {
-    "url": "https://src.fedoraproject.org/rpms/systemd.git",
-    "branch": "rawhide",
+    "repository": "https://src.fedoraproject.org/rpms/systemd.git",
+    "ref": "refs/heads/rawhide",
     "commit": "57cbcf979ce2dd872a871c59e87d2c65dfa996e6"
   },
   "centos": {
-    "url": "https://src.fedoraproject.org/rpms/systemd.git",
-    "branch": "rawhide",
+    "repository": "https://src.fedoraproject.org/rpms/systemd.git",
+    "ref": "refs/heads/rawhide",
     "commit": "57cbcf979ce2dd872a871c59e87d2c65dfa996e6"
   }
 }
 ```
 
+The project's `tine.lock.json` can be the pin file. `tine bump` then moves the packaging commits with the
+other pins. Use a full ref such as `refs/heads/rawhide`, because `tine bump` fails on a `ref` that matches
+more than one ref of the repository.
+
 The build fails if the pin file has no entry for the branch's distro. It checks only that entry, so an entry
 for another distro can have other keys. `commit` is a full commit hash in lowercase. The build fetches
-`branch` from `url` over the network and fails unless `commit` is on that branch. It then builds
+`ref` from `repository` over the network and fails unless `commit` is on it. It then builds
 `<package>.spec` from that commit and copies every file at the top of the commit's tree into rpmbuild's
 `SOURCES`. The imported spec and its declared sources are not used. The fetch reads only the pin file: an
 edit elsewhere in the checkout does not fetch again, and a change to the pin file does, also when the change
