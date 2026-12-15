@@ -5,9 +5,9 @@
 
 """Check out the packaging commit that a source checkout pins.
 
-The pin is a JSON file in the checkout that maps each distro to a repository `url`, a `branch` and a
-`commit`. Some forges refuse to serve a commit by its hash, so the driver fetches the branch and requires
-the commit to be on it.
+The pin is a JSON file in the checkout that maps each distro to a `repository`, a `ref` and a `commit`,
+like a git pin of tine.lock.json. Some forges refuse to serve a commit by its hash, so the driver fetches
+the ref and requires the commit to be on it.
 """
 
 import json
@@ -20,7 +20,7 @@ from typing import TypedDict
 import specs
 from util import fail
 
-PIN_KEYS = ("branch", "commit", "url")
+PIN_KEYS = ("commit", "ref", "repository")
 
 
 class Spec(TypedDict):
@@ -32,7 +32,7 @@ class Spec(TypedDict):
 
 
 def read_pin(path: Path, distro: str) -> tuple[str, str, str]:
-    """Return the url, branch and commit that a pin file names for `distro`."""
+    """Return the repository, ref and commit that a pin file names for `distro`."""
     try:
         pins = json.loads(path.read_text(encoding="utf-8"))
     except ValueError as error:
@@ -48,15 +48,15 @@ def read_pin(path: Path, distro: str) -> tuple[str, str, str]:
     strings = [value for value in values if isinstance(value, str) and value]
     if not isinstance(pin, dict) or sorted(pin) != list(PIN_KEYS) or len(strings) != len(PIN_KEYS):
         fail(f"{path}: the packaging pin of {distro} must be an object of the strings {', '.join(PIN_KEYS)}")
-    branch, commit, url = strings
+    commit, ref, url = strings
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         fail(f"{path}: the packaging pin's commit {commit!r} for {distro} is not 40 lowercase hex digits")
-    return url, branch, commit
+    return url, ref, commit
 
 
 def check_out(pin: Path, distro: str, out: Path, subdir: str | None = None) -> None:
     """Fill `out` with the tree at the commit that `pin` names for `distro`, or with its `subdir` only."""
-    url, branch, commit = read_pin(pin, distro)
+    url, ref, commit = read_pin(pin, distro)
     subprocess.run(["git", "init", "--quiet", str(out)], check=True)
     # git resolves a relative url against its working directory, and the driver runs in the project root.
     # A pin can therefore name a repository in the project, such as the bundle in examples/package/rpm.
@@ -70,14 +70,14 @@ def check_out(pin: Path, distro: str, out: Path, subdir: str | None = None) -> N
         subprocess.run([*git, "remote", "add", "origin", url], check=True)
         subprocess.run([*git, "sparse-checkout", "set", "--no-cone", f"/{subdir}/"], check=True)
         source, options = "origin", ["--filter=blob:none"]
-    fetched = subprocess.run([*git, "fetch", "--quiet", *options, "--", source, f"refs/heads/{branch}"])
+    fetched = subprocess.run([*git, "fetch", "--quiet", *options, "--", source, ref])
     if fetched.returncode:
-        fail(f"{pin}: cannot fetch branch {branch} from {url}")
+        fail(f"{pin}: cannot fetch {ref} from {url}")
     ancestor = subprocess.run(
         [*git, "merge-base", "--is-ancestor", commit, "FETCH_HEAD"], stderr=subprocess.DEVNULL
     )
     if ancestor.returncode:
-        fail(f"{pin}: commit {commit} is not on branch {branch} of {url}")
+        fail(f"{pin}: commit {commit} is not on {ref} of {url}")
     subprocess.run([*git, "checkout", "--quiet", "--detach", commit], check=True)
     shutil.rmtree(out / ".git")
     # The build drivers copy the files at the top of the tree into the build outside the chroot, and the
