@@ -19,6 +19,8 @@ git.fetch(
     name = "quarry.git",
     repo = _pins["quarry"]["repository"],
     rev = _pins["quarry"]["commit"],
+    # For a project that wants to use quarry's scripts from the same commit
+    visibility = ["PUBLIC"],
 )
 
 box.new(
