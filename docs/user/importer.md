@@ -269,6 +269,11 @@ such as `packages/fedora/f44/systemd`. The build then uses that directory of the
 tree, so the spec and its sources must be at the top of the directory. `path` is relative to the top of the
 tree. It has no leading or trailing `/` and no empty, `.` or `..` component.
 
+`tine bump` moves a pin with a `path` to the newest commit on `ref` that changes `path`, so a commit to
+another package doesn't move it. `tine bump` fails if the tip of `ref` has no directory at `path`. It reads
+a `path` on any other git pin in `tine.lock.json` the same way, but the tools that read those pins, such as
+`bin/tine` for the `tine` pin, still take the whole tree of the commit.
+
 The build fails if the pin file has no entry for the branch's distro. It checks only that entry, so an entry
 for another distro can have other keys. `commit` is a full commit hash in lowercase. The build fetches `ref`
 from `repository` over the network and fails unless `commit` is on it. It then builds `<package>.spec` from

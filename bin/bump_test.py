@@ -44,6 +44,9 @@ class GitPin(unittest.TestCase):
         self.root = Path(directory.name)
         self.repository = self.root / "origin"
         git(self.root, "init", "--quiet", "--initial-branch=main", str(self.repository))
+        # Forges serve filtered fetches. Without uploadpack.allowFilter, git ignores the filter of the
+        # fetch for a pin with a `path`.
+        git(self.repository, "config", "uploadpack.allowFilter", "true")
         self.head = self.commit()
 
     def commit(self) -> str:
@@ -86,13 +89,65 @@ class GitPin(unittest.TestCase):
 
         On a runner those differ: actions/checkout persists one in the local configuration that
         reaches the repository being bumped and nothing else. Stand in for it with a local rewrite
-        sending the fixture somewhere there is no repository at all.
+        sending the fixture somewhere there is no repository at all. A pin with `path` also fetches
+        the ref, so check one of those too.
         """
+        changed = self.commit_file("debian/rules")
         enclosing = self.root / "enclosing"
         git(self.root, "init", "--quiet", str(enclosing))
         git(enclosing, "config", f"url.{self.root / 'gone'}.insteadOf", str(self.repository))
         with contextlib.chdir(enclosing):
-            self.assertEqual(bump._bump_ref("hello", self.pin()), ("0" * 12, self.head[:12]))
+            for pin in (self.pin(), self.pin() | {"path": "debian"}):
+                with self.subTest(pin=pin):
+                    self.assertEqual(bump._bump_ref("hello", pin), ("0" * 12, changed[:12]))
+
+    def commit_file(self, path: str) -> str:
+        """Commit a file at `path` in the repository; the hash of the commit."""
+        (self.repository / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.repository / path).write_text(f"{path}\n")
+        git(self.repository, "--literal-pathspecs", "add", path)
+        git(self.repository, "commit", "--quiet", f"--message=add {path}")
+        return git(self.repository, "rev-parse", "HEAD")
+
+    def test_takes_the_newest_commit_that_changes_the_path(self) -> None:
+        # A pin with `path` moves only to commits that change `path`. Commit a file in debian/, then a
+        # file in src/ and an empty commit, and check that the bump pins the commit that changes debian/.
+        changed = self.commit_file("debian/rules")
+        self.commit_file("src/main.c")
+        self.commit()
+        pin = self.pin() | {"path": "debian"}
+        self.assertEqual(bump._bump_ref("hello", pin), ("0" * 12, changed[:12]))
+        self.assertEqual(pin["commit"], changed)
+
+    def test_fails_on_a_path_that_the_ref_lacks(self) -> None:
+        # A packaging build of the pin fails when the pinned commit has no directory at `path`. Check that
+        # the bump fails on a path that no commit adds, such as a misspelled one, on a path that names a
+        # file, and on a path that a commit deleted.
+        with self.assertRaisesRegex(ValueError, "refs/heads/main of .* contains no directory debian"):
+            bump._bump_ref("hello", self.pin() | {"path": "debian"})
+        self.commit_file("debian/rules")
+        with self.assertRaisesRegex(ValueError, "refs/heads/main of .* contains no directory debian/rules"):
+            bump._bump_ref("hello", self.pin() | {"path": "debian/rules"})
+        git(self.repository, "rm", "--quiet", "-r", "debian")
+        git(self.repository, "commit", "--quiet", "--message=remove debian")
+        with self.assertRaisesRegex(ValueError, "refs/heads/main of .* contains no directory debian"):
+            bump._bump_ref("hello", self.pin() | {"path": "debian"})
+
+    def test_reads_the_path_literally(self) -> None:
+        # git reads `:debian` in a pathspec as `debian` with an empty magic prefix. Commit a file in
+        # :debian/, then one in debian/, and check that the bump pins the commit that changes :debian/.
+        changed = self.commit_file(":debian/rules")
+        self.commit_file("debian/rules")
+        self.assertEqual(bump._bump_ref("hello", self.pin() | {"path": ":debian"}), ("0" * 12, changed[:12]))
+
+    def test_rejects_a_path_that_is_not_a_plain_relative_path(self) -> None:
+        # Check that the bump rejects an absolute `path` and a `path` that is empty or not a string before
+        # it fetches anything. util_test.py checks which paths are plain.
+        with mock.patch.object(bump, "_last_change") as last_change:
+            for path in (None, "", 5, "/debian"):
+                with self.subTest(path=path), self.assertRaisesRegex(ValueError, "hello.path must be"):
+                    bump._bump_ref("hello", self.pin() | {"path": path})
+        last_change.assert_not_called()
 
     def test_writes_the_pin_back_to_the_data_file(self) -> None:
         data = self.root / "pins.json"
