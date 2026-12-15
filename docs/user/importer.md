@@ -203,7 +203,7 @@ Buck ignores, and `%install` can copy them into the RPMs. See
 Three per-package maps in `_properties.json` can adapt the build to that checkout. `in_place_specs` selects
 an RPM spec by a path relative to the checkout root. The spec's directory also supplies its Source/Patch
 files. rpm opens a relative `%include` from the checkout root. `in_place_packaging` takes the spec and its
-Source/Patch files from a dist-git commit that the checkout pins; see [Taking the packaging from a pin in the
+Source/Patch files from a commit that the checkout pins; see [Taking the packaging from a pin in the
 checkout](#taking-the-packaging-from-a-pin-in-the-checkout). A package cannot set both `in_place_specs` and
 `in_place_packaging`. `in_place_rpmbuild_options` adds CLI options after the common `rpmbuild_options` and
 any dev-mode defaults.
@@ -241,8 +241,8 @@ the package to the path of a pin file in its checkout:
 
 The pin file is a JSON object that maps each distro to its pin. A branch under `packages/<distro>/` uses
 the entry of its distro, so the branches of every distro can share one pin file. An entry is a JSON object
-with the string keys `repository`, `ref` and `commit`, and no other keys. A git pin in `tine.lock.json` has
-the same keys:
+with the string keys `repository`, `ref` and `commit`, and optionally `path`. A git pin in `tine.lock.json`
+has the same keys:
 
 ```json
 {
@@ -263,14 +263,20 @@ The project's `tine.lock.json` can be the pin file. `tine bump` then moves the p
 other pins. Use a full ref such as `refs/heads/rawhide`, because `tine bump` fails on a `ref` that matches
 more than one ref of the repository.
 
+A monorepo that the importer maintains contains the packaging of every package, each in its own directory
+under `packages/`. To take the packaging from such a repository, set `path` to the directory of the package,
+such as `packages/fedora/f44/systemd`. The build then uses that directory of the commit in place of its whole
+tree, so the spec and its sources must be at the top of the directory. `path` is relative to the top of the
+tree. It has no leading or trailing `/` and no empty, `.` or `..` component.
+
 The build fails if the pin file has no entry for the branch's distro. It checks only that entry, so an entry
-for another distro can have other keys. `commit` is a full commit hash in lowercase. The build fetches
-`ref` from `repository` over the network and fails unless `commit` is on it. It then builds
-`<package>.spec` from that commit and copies every file at the top of the commit's tree into rpmbuild's
-`SOURCES`. The imported spec and its declared sources are not used. The fetch reads only the pin file: an
-edit elsewhere in the checkout does not fetch again, and a change to the pin file does, also when the change
-is in the entry of another distro. A missing pin file fails the build with Buck's message that the path does
-not exist in the checkout.
+for another distro can have other keys. `commit` is a full commit hash in lowercase. The build fetches `ref`
+from `repository` over the network and fails unless `commit` is on it. It then builds `<package>.spec` from
+that commit and copies every file at the top of the commit's tree, or of `path`, into rpmbuild's `SOURCES`.
+The imported spec and its declared sources are not used. The fetch reads only the pin file: an edit elsewhere
+in the checkout does not fetch again, and a change to the pin file does, also when the change is in the entry
+of another distro. A missing pin file fails the build with Buck's message that the path does not exist in the
+checkout.
 
 The pinned spec can declare other subpackages than the imported metadata. A build with `in_place_packaging`
 prints the difference instead of failing on it, and emits the declared subpackages that it built. A build of

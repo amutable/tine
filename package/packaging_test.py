@@ -36,6 +36,9 @@ class CheckOut(unittest.TestCase):
         self.upstream = self.scratch / "rpms" / "hello"
         self.upstream.mkdir(parents=True)
         git(self.upstream, "init", "--quiet", "--initial-branch=rawhide")
+        # Forges serve filtered fetches. Without uploadpack.allowFilter, git ignores the filter of the
+        # fetch for a pin with a `path`, and git read-tree fetches no missing files.
+        git(self.upstream, "config", "uploadpack.allowFilter", "true")
         (self.upstream / "hello.spec").write_text("Name: hello\n")
         (self.upstream / "fix.patch").write_text("first\n")
         git(self.upstream, "add", ".")
@@ -53,11 +56,11 @@ class CheckOut(unittest.TestCase):
     def check_out(self, pin: object) -> None:
         self.check_out_pins({"fedora": pin, "centos": self.pin(self.other) | {"ref": "refs/heads/c10s"}})
 
-    def check_out_pins(self, pins: object, subdir: str | None = None) -> None:
+    def check_out_pins(self, pins: object) -> None:
         path = self.scratch / "checkout" / "packaging.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(pins))
-        packaging.check_out(path, "fedora", self.out, subdir)
+        packaging.check_out(path, "fedora", self.out)
 
     def pin(self, commit: str) -> dict[str, str]:
         return {"repository": self.upstream.as_uri(), "ref": "refs/heads/rawhide", "commit": commit}
@@ -110,21 +113,68 @@ class CheckOut(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "contains symlinks at the top of its tree: escape.patch"):
             self.check_out(self.pin(git(self.upstream, "rev-parse", "HEAD")))
 
-    def test_a_subdirectory_is_checked_out_alone(self) -> None:
+    def commit_directory(self, directory: str) -> str:
+        """Commit a file `rules` in `directory` on rawhide; the hash of the commit."""
         git(self.upstream, "switch", "--quiet", "rawhide")
-        (self.upstream / "debian").mkdir()
-        (self.upstream / "debian" / "rules").write_text("rules\n")
+        (self.upstream / directory).mkdir(parents=True)
+        (self.upstream / directory / "rules").write_text("rules\n")
         git(self.upstream, "add", ".")
-        git(self.upstream, "commit", "--quiet", "--message", "debian")
-        pin = self.pin(git(self.upstream, "rev-parse", "HEAD"))
-        with contextlib.chdir(self.scratch):
-            self.check_out_pins({"fedora": pin | {"repository": "rpms/hello"}}, subdir="debian")
-        self.assertEqual([path.name for path in self.out.iterdir()], ["debian"])
-        self.assertEqual((self.out / "debian" / "rules").read_text(), "rules\n")
+        git(self.upstream, "commit", "--quiet", "--message", directory)
+        return git(self.upstream, "rev-parse", "HEAD")
 
-    def test_a_missing_subdirectory_fails(self) -> None:
-        with self.assertRaisesRegex(SystemExit, "contains no directory debian"):
-            self.check_out_pins({"fedora": self.pin(self.first)}, subdir="debian")
+    def test_the_path_of_a_pin_is_checked_out_alone(self) -> None:
+        # A repository can contain the packaging of many packages, each in its own directory. Check that
+        # `out` contains the files of the directory that the `path` of a pin names, and nothing else of
+        # the commit. git read-tree fetches the files of `path` from inside `out`. The repository is a
+        # relative path without its `.git` suffix, to check that git still finds it.
+        pin = self.pin(self.commit_directory("packages/hello"))
+        git(self.scratch, "clone", "--quiet", "--bare", str(self.upstream), "bare.git")
+        git(self.scratch / "bare.git", "config", "uploadpack.allowFilter", "true")
+        with contextlib.chdir(self.scratch):
+            self.check_out(pin | {"repository": "bare", "path": "packages/hello"})
+        self.assertEqual([path.name for path in self.out.iterdir()], ["rules"])
+        self.assertEqual((self.out / "rules").read_text(), "rules\n")
+
+    def test_a_symlink_at_the_top_of_the_path_fails(self) -> None:
+        # The symlink check of the whole tree applies to the top of `path` too. Commit a symlink in the
+        # directory of a pin with a `path` and check that the checkout names it.
+        self.commit_directory("packages/hello")
+        (self.upstream / "packages" / "hello" / "escape.patch").symlink_to("/etc/os-release")
+        git(self.upstream, "add", ".")
+        git(self.upstream, "commit", "--quiet", "--message", "symlink")
+        pin = self.pin(git(self.upstream, "rev-parse", "HEAD")) | {"path": "packages/hello"}
+        with self.assertRaisesRegex(
+            SystemExit, "contains symlinks at the top of packages/hello: escape.patch"
+        ):
+            self.check_out(pin)
+
+    def test_a_missing_path_fails(self) -> None:
+        # Check that a pin whose commit has no directory at `path` fails, and so does a `path` that names
+        # a file of the commit.
+        for path in ("debian", "fix.patch"):
+            # check_out() fails when `out` exists. Buck removes `out` before each run of the action, and
+            # each subtest uses an `out` of its own.
+            self.out = self.scratch / f"packaging-{path}"
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(SystemExit, f"cannot check out {path} of commit {self.first}"),
+            ):
+                self.check_out(self.pin(self.first) | {"path": path})
+
+    def test_the_path_of_a_pin_must_be_a_plain_relative_path(self) -> None:
+        # Check that the build rejects an absolute `path` and a `path` that is empty or not a string.
+        # util_test.py checks which paths are plain.
+        pin = self.pin(self.first)
+        with self.assertRaisesRegex(
+            SystemExit, "packaging.json: the packaging pin's path .* is not a relative"
+        ):
+            self.check_out(pin | {"path": "/debian"})
+        for path in (None, "", 5):
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(SystemExit, "packaging.json: the packaging pin of fedora must"),
+            ):
+                self.check_out(pin | {"path": path})
 
     def test_a_missing_ref_names_the_pin(self) -> None:
         with self.assertRaisesRegex(SystemExit, "packaging.json: cannot fetch refs/heads/f41"):

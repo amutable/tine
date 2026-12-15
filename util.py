@@ -44,6 +44,11 @@ def object_table(value: object, description: str) -> dict[str, object]:
     return cast(dict[str, object], value)
 
 
+def plain_tree_path(path: str) -> bool:
+    """Return whether `path` is a relative path of a git tree without empty, `.` or `..` components."""
+    return all(part not in ("", ".", "..") for part in path.split("/"))
+
+
 def cache_home() -> Path:
     """The user's cache root, wherever XDG puts it."""
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")

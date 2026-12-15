@@ -5,20 +5,20 @@
 
 """Check out the packaging commit that a source checkout pins.
 
-The pin is a JSON file in the checkout that maps each distro to a `repository`, a `ref` and a `commit`,
-like a git pin of tine.lock.json. Some forges refuse to serve a commit by its hash, so the driver fetches
-the ref and requires the commit to be on it.
+The pin is a JSON file in the checkout that maps each distro to a `repository`, a `ref`, a `commit` and
+an optional `path` of the packaging directory, like a git pin of tine.lock.json. Some forges refuse to
+serve a commit by its hash, so the driver fetches the ref and requires the commit to be on it.
 """
 
 import json
 import re
-import shutil
 import subprocess
+import tempfile
 from pathlib import Path
-from typing import TypedDict
+from typing import TypedDict, cast
 
 import specs
-from util import fail
+from util import fail, plain_tree_path
 
 PIN_KEYS = ("commit", "ref", "repository")
 
@@ -27,12 +27,10 @@ class Spec(TypedDict):
     pin: str
     distro: str
     out: str
-    # `subdir` names the directory of the commit that contains the packaging, or None for the whole tree.
-    subdir: str | None
 
 
-def read_pin(path: Path, distro: str) -> tuple[str, str, str]:
-    """Return the repository, ref and commit that a pin file names for `distro`."""
+def read_pin(path: Path, distro: str) -> tuple[str, str, str, str | None]:
+    """Return the repository, ref, commit and packaging directory that a pin file names for `distro`."""
     try:
         pins = json.loads(path.read_text(encoding="utf-8"))
     except ValueError as error:
@@ -44,55 +42,72 @@ def read_pin(path: Path, distro: str) -> tuple[str, str, str]:
     # Only the entry of `distro` is checked. The entries of other distros can be read by other tools,
     # and a mistake in one of them doesn't break this build.
     pin = pins[distro]
-    values = [pin.get(key) for key in PIN_KEYS] if isinstance(pin, dict) else []
-    strings = [value for value in values if isinstance(value, str) and value]
-    if not isinstance(pin, dict) or sorted(pin) != list(PIN_KEYS) or len(strings) != len(PIN_KEYS):
-        fail(f"{path}: the packaging pin of {distro} must be an object of the strings {', '.join(PIN_KEYS)}")
-    commit, ref, url = strings
-    if not re.fullmatch(r"[0-9a-f]{40}", commit):
-        fail(f"{path}: the packaging pin's commit {commit!r} for {distro} is not 40 lowercase hex digits")
-    return url, ref, commit
+    if (
+        not isinstance(pin, dict)
+        or not set(PIN_KEYS) <= set(pin) <= {*PIN_KEYS, "path"}
+        or not all(isinstance(value, str) and value for value in pin.values())
+    ):
+        fail(
+            f"{path}: the packaging pin of {distro} must be an object of the strings {', '.join(PIN_KEYS)}"
+            " and an optional path"
+        )
+    pin = cast(dict[str, str], pin)
+    if not re.fullmatch(r"[0-9a-f]{40}", pin["commit"]):
+        fail(
+            f"{path}: the packaging pin's commit {pin['commit']!r} for {distro}"
+            " is not 40 lowercase hex digits"
+        )
+    directory = pin.get("path")
+    if directory is not None and not plain_tree_path(directory):
+        fail(f"{path}: the packaging pin's path {directory!r} for {distro} is not a relative path like a/b")
+    return pin["repository"], pin["ref"], pin["commit"], directory
 
 
-def check_out(pin: Path, distro: str, out: Path, subdir: str | None = None) -> None:
-    """Fill `out` with the tree at the commit that `pin` names for `distro`, or with its `subdir` only."""
-    url, ref, commit = read_pin(pin, distro)
-    subprocess.run(["git", "init", "--quiet", str(out)], check=True)
-    # git resolves a relative url against its working directory, and the driver runs in the project root.
-    # A pin can therefore name a repository in the project, such as the bundle in examples/package/rpm.
-    # `git -C` would resolve the url against `out` instead.
-    git = ["git", f"--git-dir={out / '.git'}", f"--work-tree={out}"]
-    source, options = url, []
-    if subdir is not None:
-        # A Debian packaging repository also contains the upstream sources and their history. The fetch
-        # leaves out the contents of the files, and the checkout fetches the files in `subdir` only. git
-        # fetches the missing files from a named remote only.
+def check_out(pin: Path, distro: str, out: Path) -> None:
+    """Fill `out` with the tree of the commit that `pin` names for `distro`, or of its `path` only."""
+    url, ref, commit, directory = read_pin(pin, distro)
+    # A pin can name a repository in the project, such as the bundle in examples/package/rpm, relative to the
+    # project root that the driver runs in. git read-tree runs in `out`, and a fetch of missing files from
+    # there would resolve a relative path against `out`. git reads a url without `://` and without a `:`
+    # before its first `/` as a path.
+    if "://" not in url and ":" not in url.split("/", 1)[0]:
+        url = str(Path(url).absolute())
+    with tempfile.TemporaryDirectory() as repository:
+        subprocess.run(["git", "init", "--quiet", "--bare", repository], check=True)
+        git = ["git", f"--git-dir={repository}", f"--work-tree={out}"]
         subprocess.run([*git, "remote", "add", "origin", url], check=True)
-        subprocess.run([*git, "sparse-checkout", "set", "--no-cone", f"/{subdir}/"], check=True)
-        source, options = "origin", ["--filter=blob:none"]
-    fetched = subprocess.run([*git, "fetch", "--quiet", *options, "--", source, ref])
-    if fetched.returncode:
-        fail(f"{pin}: cannot fetch {ref} from {url}")
-    ancestor = subprocess.run(
-        [*git, "merge-base", "--is-ancestor", commit, "FETCH_HEAD"], stderr=subprocess.DEVNULL
-    )
-    if ancestor.returncode:
-        fail(f"{pin}: commit {commit} is not on {ref} of {url}")
-    subprocess.run([*git, "checkout", "--quiet", "--detach", commit], check=True)
-    shutil.rmtree(out / ".git")
+        # A repository can contain much more than the packaging: the upstream sources and their history, or
+        # the packaging of every other package. The fetch of a `path` leaves out the contents of the files,
+        # and git read-tree fetches the files in `path` only.
+        options = ["--filter=blob:none"] if directory is not None else []
+        fetched = subprocess.run([*git, "fetch", "--quiet", *options, "--", "origin", ref])
+        if fetched.returncode:
+            fail(f"{pin}: cannot fetch {ref} from {url}")
+        ancestor = subprocess.run(
+            [*git, "merge-base", "--is-ancestor", commit, "FETCH_HEAD"], stderr=subprocess.DEVNULL
+        )
+        if ancestor.returncode:
+            fail(f"{pin}: commit {commit} is not on {ref} of {url}")
+        out.mkdir()
+        # git read-tree fails when the commit has no directory at `path`, and when it can't fetch the files
+        # of `path`. git prints the reason.
+        tree = commit if directory is None else f"{commit}:{directory}"
+        if subprocess.run([*git, "read-tree", "-u", "--reset", tree]).returncode:
+            fail(f"{pin}: cannot check out {directory or 'the tree'} of commit {commit} from {url}")
     # The build drivers copy the files at the top of the tree into the build outside the chroot, and the
     # whole project is readable there. The copy follows symlinks, so a symlink to a file of the project
     # would put that file into the package.
     if links := sorted(path.name for path in out.iterdir() if path.is_symlink()):
-        fail(f"{pin}: commit {commit} contains symlinks at the top of its tree: {', '.join(links)}")
-    if subdir is not None and not (out / subdir).is_dir():
-        fail(f"{pin}: commit {commit} contains no directory {subdir}")
+        fail(
+            f"{pin}: commit {commit} contains symlinks at the top of {directory or 'its tree'}:"
+            f" {', '.join(links)}"
+        )
 
 
 def main(argv: list[str] | None = None) -> None:
     """Parse an invocation and check out the pinned packaging."""
     spec = specs.parse(Spec, "packaging", argv)
-    check_out(Path(spec["pin"]), spec["distro"], Path(spec["out"]), spec["subdir"])
+    check_out(Path(spec["pin"]), spec["distro"], Path(spec["out"]))
 
 
 if __name__ == "__main__":
