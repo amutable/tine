@@ -42,6 +42,19 @@ class TestAtomicTextWriter(unittest.TestCase):
         self.assertEqual([p.name for p in root.iterdir()], ["generated"])
 
 
+class TestPlainTreePath(unittest.TestCase):
+    def test_accepts_only_relative_paths_without_empty_dot_or_dot_dot_components(self) -> None:
+        # git reads a `path` of a pin as a path from the top of a tree. Check that a nested path and names
+        # with `:` or `*` pass, and that absolute paths, trailing slashes and `.`, `..` or empty components
+        # don't.
+        for path in ("debian", "packages/fedora/f44/systemd", ":debian", "deb*"):
+            with self.subTest(path=path):
+                self.assertTrue(util.plain_tree_path(path))
+        for path in ("/debian", "debian/", "./debian", "a//b", "debian/../src", "..", "."):
+            with self.subTest(path=path):
+                self.assertFalse(util.plain_tree_path(path))
+
+
 class TestWriteIfChanged(unittest.TestCase):
     def test_leaves_an_unchanged_file_alone(self) -> None:
         path = scratch(self) / "generated"
