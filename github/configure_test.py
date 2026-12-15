@@ -357,6 +357,19 @@ class ProjectTest(unittest.TestCase):
         self.assertIn("--command 'tine/bin/tine bump --all --commit'", text)
         self.assertNotRegex(text, r"(?<![\w/])bin/tine")
 
+    def test_fails_on_a_workflow_without_a_rewritten_line(self) -> None:
+        # configure rewrites ACTIONS, COMMAND and CREDENTIALS in each of tine's workflows. Remove each line
+        # from the workflows in turn, and check that configure fails and writes no copy.
+        sources = self.cell / configure.WORKFLOWS
+        sources.mkdir(parents=True)
+        for old in (configure.ACTIONS, configure.COMMAND, configure.CREDENTIALS):
+            with self.subTest(old=old):
+                for name in configure.NAMES:
+                    (sources / f"{name}.yml").write_text(WORKFLOW.replace(old, "x"))
+                with self.assertRaisesRegex(SystemExit, f"contains no {re.escape(repr(old))}"):
+                    configure.write_project(self.root, self.cell, {}, update=False)
+                self.assertFalse(self.workflows.exists())
+
     def test_refuses_symlinked_command(self) -> None:
         (self.root / "bin" / "tine").unlink()
         (self.root / "bin" / "tine").symlink_to("../tine/bin/tine")

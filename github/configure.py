@@ -139,6 +139,12 @@ def write_project(root: Path, cell: Path, table: dict[str, str], update: bool) -
             continue
         source = cell / WORKFLOWS / f"{name}.yml"
         text = GENERATED + source.read_text(encoding="utf-8")
+        # Each of tine's workflows contains ACTIONS, COMMAND and CREDENTIALS. str.replace() and re.sub()
+        # change nothing when the text is missing. configure would then copy a reworded line into the
+        # project unchanged.
+        for old in (ACTIONS, COMMAND, CREDENTIALS):
+            if old not in text:
+                fail(f"{source} contains no {old!r}, which tine//github:configure rewrites")
         text = text.replace(ACTIONS, f"uses: ./{(directory / CELL).as_posix()}/.github/actions/")
         # A project that keeps tine.toml in tine/ runs tine/bin/tine.
         text = text.replace(COMMAND, (directory / COMMAND).as_posix())
