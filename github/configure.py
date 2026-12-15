@@ -122,11 +122,11 @@ def credentials_step(table: dict[str, str], indent: str) -> str:
     return "".join(f"{indent}{line}\n" for line in lines) + "\n"
 
 
-def write_project(root: Path, cell: Path, table: dict[str, str], update: bool) -> None:
-    """Copy the workflows of the tine `cell` into the project, and rewrite copies that start with GENERATED.
+def write_project(root: Path, cell: Path, workflows: Path, table: dict[str, str], update: bool) -> None:
+    """Copy tine's workflows from `workflows` into the project, and rewrite copies that start with GENERATED.
 
-    `table` is the [github.credentials] table. With `update`, write no missing workflow. A project that
-    deleted a workflow does not get it back.
+    `cell` is the tine cell of the project. `table` is the [github.credentials] table. With `update`, write
+    no missing workflow. A project that deleted a workflow does not get it back.
     """
     directory = cell.parent.relative_to(root)
     for name in NAMES:
@@ -137,7 +137,7 @@ def write_project(root: Path, cell: Path, table: dict[str, str], update: bool) -
                 continue
         elif update or (name == "refresh-catalog" and not own_catalog(root, cell)):
             continue
-        source = cell / WORKFLOWS / f"{name}.yml"
+        source = workflows / f"{name}.yml"
         text = GENERATED + source.read_text(encoding="utf-8")
         # Each of tine's workflows contains ACTIONS, COMMAND and CREDENTIALS. str.replace() and re.sub()
         # change nothing when the text is missing. configure would then copy a reworded line into the
@@ -232,6 +232,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="configure", description=__doc__.splitlines()[0])
     parser.add_argument("--gh", help="the gh program to run, which the deploy key setup needs")
     parser.add_argument(
+        "--workflows",
+        required=True,
+        type=Path,
+        help="the output of tine//:workflows, which contains the workflows to copy",
+    )
+    parser.add_argument(
         "--rotate-deploy-key",
         action="store_true",
         help="replace the deploy key, even if the repository has one",
@@ -249,7 +255,7 @@ def main() -> None:
     cell = package_directory(f"{CELL}//")
     if cell != root:
         check_project(root, cell)
-        write_project(root, cell, credentials(cell), args.update)
+        write_project(root, cell, args.workflows / WORKFLOWS, credentials(cell), args.update)
     # The bump runs without the admin rights that a deploy key needs.
     if not args.update:
         setup_deploy_key(args.gh, root, args.rotate_deploy_key)

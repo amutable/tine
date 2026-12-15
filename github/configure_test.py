@@ -37,6 +37,8 @@ COPY = (
 """
 )
 FIRMWARE = "https://github.com/acme/firmware"
+# REAL_WORKFLOWS contains tine's own workflows.
+REAL_WORKFLOWS = Path(os.environ["TINE_WORKFLOWS"]) / configure.WORKFLOWS
 
 # A gh that answers like GitHub for one repository. It keeps the repository's deploy keys and secrets
 # in the JSON file that FAKE_GH_STATE names, and fails the command that FAKE_GH_FAIL names.
@@ -142,19 +144,19 @@ class ProjectTest(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.cell = self.root / "tine"
+        self.sources = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name in configure.NAMES:
+            (self.sources / f"{name}.yml").write_text(WORKFLOW)
         self.workflows = self.root / ".github" / "workflows"
         (self.root / "bin").mkdir()
         (self.root / "bin" / "tine").write_text("#!/usr/bin/python3\n")
         (self.root / "tine.toml").write_text('[buckconfig.cells]\nroot = "."\ntine = "tine"\n')
 
     def write(self, update: bool = False) -> None:
-        sources = self.cell / configure.WORKFLOWS
-        sources.mkdir(parents=True, exist_ok=True)
-        for name in configure.NAMES:
-            (sources / f"{name}.yml").write_text(WORKFLOW)
         configure.check_project(self.root, self.cell)
+        table = configure.credentials(self.cell)
         with contextlib.redirect_stdout(io.StringIO()):
-            configure.write_project(self.root, self.cell, configure.credentials(self.cell), update)
+            configure.write_project(self.root, self.cell, self.sources, table, update)
 
     def step(self) -> list[str]:
         """Return the lines of the credentials step in the copy of bump.yml."""
@@ -179,6 +181,17 @@ class ProjectTest(unittest.TestCase):
         # a credentials step.
         self.write()
         self.assertEqual((self.workflows / "bump.yml").read_text(), COPY)
+
+    def test_copies_of_the_real_workflows(self) -> None:
+        # Copy tine's real workflows from the output of tine//:workflows into a project. Check that each
+        # copy starts with the GENERATED line and uses the actions in the tine cell.
+        self.add_catalog("catalog")
+        self.sources = REAL_WORKFLOWS
+        self.write()
+        for name in configure.NAMES:
+            text = (self.workflows / f"{name}.yml").read_text()
+            self.assertTrue(text.startswith(configure.GENERATED))
+            self.assertIn("uses: ./tine/.github/actions/gh-runner-setup ", text)
 
     def test_one_credential(self) -> None:
         # Check that the step goes between the checkout and the first bin/tine command, that it reads
@@ -360,14 +373,12 @@ class ProjectTest(unittest.TestCase):
     def test_fails_on_a_workflow_without_a_rewritten_line(self) -> None:
         # configure rewrites ACTIONS, COMMAND and CREDENTIALS in each of tine's workflows. Remove each line
         # from the workflows in turn, and check that configure fails and writes no copy.
-        sources = self.cell / configure.WORKFLOWS
-        sources.mkdir(parents=True)
         for old in (configure.ACTIONS, configure.COMMAND, configure.CREDENTIALS):
             with self.subTest(old=old):
                 for name in configure.NAMES:
-                    (sources / f"{name}.yml").write_text(WORKFLOW.replace(old, "x"))
+                    (self.sources / f"{name}.yml").write_text(WORKFLOW.replace(old, "x"))
                 with self.assertRaisesRegex(SystemExit, f"contains no {re.escape(repr(old))}"):
-                    configure.write_project(self.root, self.cell, {}, update=False)
+                    self.write()
                 self.assertFalse(self.workflows.exists())
 
     def test_refuses_symlinked_command(self) -> None:

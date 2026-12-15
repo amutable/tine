@@ -29,7 +29,12 @@ python.binary(
 # runs relaxed, so it uses the host's gh login.
 command_alias(
     name = "configure",
-    args = ["--gh", "$(location_exec //tools:gh)"],
+    args = [
+        "--gh",
+        "$(location_exec //tools:gh)",
+        "--workflows",
+        "$(location //:workflows)",
+    ],
     exe = ":configure-driver",
     visibility = ["PUBLIC"],
 )
@@ -45,7 +50,11 @@ python.binary(
 # PUBLIC: `tine bump` runs it in a consuming project after it moves the tine pin.
 command_alias(
     name = "update-workflows",
-    args = ["--update"],
+    args = [
+        "--update",
+        "--workflows",
+        "$(location //:workflows)",
+    ],
     exe = ":update-workflows-driver",
     visibility = ["PUBLIC"],
 )
@@ -55,4 +64,5 @@ python.test(
     box = "//tools:dev.box",
     srcs = ["configure.py", "configure_test.py"],
     deps = ["//:util"],
+    env = {"TINE_WORKFLOWS": "$(location //:workflows)"},
 )

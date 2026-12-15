@@ -27,6 +27,17 @@ export_file(
     visibility = ["//bin/..."],
 )
 
+# github:configure and github:update-workflows copy the workflows into projects. github:configure-test
+# checks the copies.
+filegroup(
+    name = "workflows",
+    srcs = [
+        ".github/workflows/bump.yml",
+        ".github/workflows/refresh-catalog.yml",
+    ],
+    visibility = ["//github:"],
+)
+
 python.library(
     name = "util",
     srcs = ["util.py"],
