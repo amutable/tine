@@ -11,7 +11,8 @@ Three kinds of pin are supported:
    of every platform's download from a plain URL. With `signing_keys`, the digest comes from the
    SHA256SUMS beside the artifact, which one of those keys signs in SHA256SUMS.gpg, rather than
    from downloading the artifact.
- - A git pin names a ref that the bumps track, and a current commit on it.
+ - A git pin names a ref that the bumps track, and a current commit on it. With `path`, the commit is
+   the newest one on the ref that changes `path`.
 """
 
 import argparse
@@ -31,7 +32,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, cast
 
-from util import atomic_write_text, fail, urlopen
+from util import atomic_write_text, fail, plain_tree_path, urlopen
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -440,10 +441,11 @@ def _bump_url(
 
 
 def _bump_ref(name: str, spec: dict[str, Any]) -> tuple[str, str] | None:
-    """Resolve a ref to the commit it points at now; the (old, new) pair when it moved, else None.
+    """Move a git pin to the newest commit; the (old, new) pair when it moved, else None.
 
-    Asking the repository rather than an API is what lets a private one resolve, through the same
-    credentials that clone it.
+    The newest commit is the one that the ref points at, or with `path`, the newest commit on the ref
+    that changes `path`. Asking the repository rather than an API is what lets a private one resolve,
+    through the same credentials that clone it.
     """
     repository = _string(spec.get("repository"), f"{name}.repository")
     ref = _string(spec.get("ref"), f"{name}.ref")
@@ -463,15 +465,58 @@ def _bump_ref(name: str, spec: dict[str, Any]) -> tuple[str, str] | None:
     lines = [line for line in matched if line]
     if len(lines) != 1:
         raise ValueError(f"{ref} matches {len(lines)} refs in {repository}")
-    commit = lines[0].split()[0]
+    commit, refname = lines[0].split()
     if not _COMMIT.fullmatch(commit):
         raise ValueError(f"{repository} {ref} resolved to {commit!r}")
+    if "path" in spec:
+        path = _string(spec["path"], f"{name}.path")
+        if not plain_tree_path(path):
+            raise ValueError(f"{name}.path must be a relative path like a/b, not {path!r}")
+        commit = _last_change(repository, refname, path)
     spec["commit"] = commit
     if commit == previous:
         print(f"{name}: {ref} is up to date")
         return None
     print(f"{name}: updated {previous[:12]} -> {commit[:12]}")
     return (previous[:12], commit[:12])
+
+
+def _last_change(repository: str, ref: str, path: str) -> str:
+    """Return the newest commit on `ref` of `repository` that changes `path`."""
+    with tempfile.TemporaryDirectory(prefix="bump.") as directory:
+        # git reads a leading `:` in a pathspec as magic. --literal-pathspecs turns that off.
+        git = ["git", "--literal-pathspecs", f"--git-dir={directory}"]
+        # The commit of a pin is a SHA-1 hash. With init.defaultObjectFormat=sha256 in the global
+        # configuration, git init creates a repository that can't fetch from a SHA-1 repository.
+        subprocess.run([*git, "init", "--quiet", "--bare", "--object-format=sha1"], check=True)
+        # git fetch --filter fails when it gets the repository as an absolute path. It works with a remote.
+        subprocess.run([*git, "remote", "add", "origin", repository], check=True)
+        # git rev-list reads the trees of the commits that it walks, but no file contents. A fetch with
+        # --filter=tree:0 leaves out the trees too. git rev-list then fetches the trees of each commit
+        # separately.
+        #
+        # `ref` comes from the server's ls-remote output. Without `--`, git fetch reads a `ref` that starts
+        # with `-` as an option.
+        subprocess.run([*git, "fetch", "--quiet", "--filter=blob:none", "--", "origin", ref], check=True)
+        # git rev-list also finds the commit that deletes `path`, or the newest commit that changes a
+        # file at `path`. A packaging build of that commit fails, because it needs a directory at `path`.
+        # git ls-tree reads the type of `path` from the tree that contains it. git cat-file would fetch the
+        # file at `path` to read its type. git ls-tree --format needs git 2.36. The check reads the mode and
+        # the type at the start of the default output instead.
+        found = subprocess.run(
+            [*git, "ls-tree", "FETCH_HEAD", "--", path], check=True, stdout=subprocess.PIPE, encoding="utf-8"
+        )
+        if not found.stdout.startswith("040000 tree "):
+            raise ValueError(f"{ref} of {repository} contains no directory {path}")
+        # git log prints the signature of each commit before the format when log.showSignature is set.
+        # git rev-list ignores that setting.
+        log = subprocess.run(
+            [*git, "rev-list", "--max-count=1", "FETCH_HEAD", "--", path],
+            check=True,
+            stdout=subprocess.PIPE,
+            encoding="utf-8",
+        )
+    return log.stdout.strip()
 
 
 def _commit(path: Path, updates: list[tuple[str, str, str]], regenerated: list[Path]) -> None:
