@@ -161,6 +161,30 @@ grep -q '"name":"usr/share/tine/chained/etc/tine/from-base-kept"' "$1"
     distro = _FEDORA,
 )
 
+# A partial copy of a selected path: only os/ of the tree/ directory, without its os.arch/ sibling.
+image.archive(
+    name = "copied-path",
+    parent = ":chained-base",
+    ops = [image.ops.copy("tree", "/usr/share/tine/picked", path = "os")],
+    format = "tar",
+)
+
+# The copy holds exactly the contents of tree/os/: no os/ prefix, and nothing from os.arch/.
+box.sh_test(
+    name = "copied-path-test",
+    labels = ["image"],
+    box = "@tine//tools:dev.box",
+    script = """
+actual=$(grep -o '"name":"usr/share/tine/picked/[^"]*"' "$1" | sort)
+expected='"name":"usr/share/tine/picked/etc"
+"name":"usr/share/tine/picked/etc/tine"
+"name":"usr/share/tine/picked/etc/tine/tree-shared"'
+[ "$actual" = "$expected" ]
+""",
+    args = ["$(location :copied-path[manifest])"],
+    distro = _FEDORA,
+)
+
 # One layer installs packages and runs commands.
 image.layer(
     name = "layered-install-base",
