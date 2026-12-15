@@ -267,7 +267,9 @@ and persists exactly one snapshot:
   `image.ops.symlink` mutate the same root. Given an `image.layer()` target, `image.ops.copy` copies the tree
   of the layer, including the files of its parents, with the modes, extended attributes and hardlinks it has
   in the layer. The destination must be missing or an empty directory, and it gets the mode of the root
-  directory of the layer. A product such as an `image.archive()` or a DDI is copied as its file.
+  directory of the layer. A product such as an `image.archive()` or a DDI is copied as its file. `path`
+  copies only a file or directory inside a directory artifact, such as
+  `image.ops.copy("tine//quarry:quarry.git", "/usr/lib/quarry/hack", path = "hack")`.
   `image.ops.remove` treats its absolute path as a glob pattern, including recursive `**`, and removes every
   matching file, symlink, or directory tree. A pattern that matches nothing does nothing.
 - `image.ops.depmod()`, `image.ops.hwdb()`, `image.ops.locale_gen()` and `image.ops.preset()` build the state

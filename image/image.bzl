@@ -318,27 +318,38 @@ def _remove(path: Selectable) -> LayerOperation:
     """Remove every image path matching an absolute glob pattern."""
     return ("remove", path)
 
-def _copy(source: SelectableArtifact | None, destination: Selectable) -> LayerOperation:
+def _copy(source: SelectableArtifact | None, destination: Selectable, path: str | None = None) -> LayerOperation:
     """Copy a declared artifact or the tree of an image layer to an absolute path in the image.
 
     A layer's tree keeps the modes, extended attributes and hardlinks it has in the layer. The destination
     must not exist yet or be an empty directory, and it gets the mode of the layer's root directory.
 
+    `path` copies only the given file or directory from a directory artifact, relative to its top.
+
     A `select()` may resolve `source` to `None`, in which case nothing is copied: that is how a
     tree only some distributions ship is one operation rather than a target per distribution.
     """
-    return ("copy", source, destination)
+    return ("copy", source, destination, path)
 
-def _copy_source(source: Dependency | Artifact) -> Artifact | list[Artifact]:
+def _copy_source(source: Dependency | Artifact, path: str | None) -> Artifact | list[Artifact]:
     """Resolve the source of a copy to an artifact, or to the snapshot stores of an image layer."""
     if isinstance(source, Artifact):
-        return source
-    if source.get(ImageLayerInfo) != None:
+        artifact = source
+    elif source.get(ImageLayerInfo) != None:
+        if path != None:
+            fail("image copy: {} is an image layer, which has no path to pick".format(source.label))
         return source[ImageInfo].layers
-    outputs = source[DefaultInfo].default_outputs
-    if len(outputs) != 1:
-        fail("image copy: {} must have exactly one default output, not {}".format(source.label, len(outputs)))
-    return outputs[0]
+    else:
+        outputs = source[DefaultInfo].default_outputs
+        if len(outputs) != 1:
+            fail("image copy: {} must have exactly one default output, not {}".format(source.label, len(outputs)))
+        artifact = outputs[0]
+    if path == None:
+        return artifact
+    for part in path.split("/"):
+        if part in ("", ".", ".."):
+            fail("image copy: path {} must be relative and normalized".format(repr(path)))
+    return artifact.project(path)
 
 def _install_from(target: str) -> LayerOperation:
     """Install what an `image_install()` target needs and apply the operations it attaches."""
@@ -360,7 +371,7 @@ def expand_install_from(ops: list[typing.Any]) -> (list[str], list[typing.Any]):
         elif operation[0] == "copy":
             # A select can choose no source for this configuration.
             if operation[1] != None:
-                expanded.append(("copy", _copy_source(operation[1]), operation[2]))
+                expanded.append(("copy", _copy_source(operation[1], operation[3]), operation[2]))
         else:
             expanded.append(operation)
     return packages, expanded
@@ -802,6 +813,7 @@ IMAGE_OPERATION_ATTR = attrs.one_of(
         # targets. A project path is not a label and coerces as a source.
         attrs.option(attrs.one_of(attrs.dep(), attrs.source(allow_directory = True))),
         attrs.string(),
+        attrs.option(attrs.string()),
     ),
     attrs.tuple(
         attrs.enum(["install_from"]),
