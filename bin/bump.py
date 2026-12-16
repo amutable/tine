@@ -478,7 +478,7 @@ def _bump_ref(name: str, spec: dict[str, Any]) -> tuple[str, str] | None:
         print(f"{name}: {ref} is up to date")
         return None
     print(f"{name}: updated {previous[:12]} -> {commit[:12]}")
-    return (previous[:12], commit[:12])
+    return (previous, commit)
 
 
 def _last_change(repository: str, ref: str, path: str) -> str:
@@ -524,8 +524,14 @@ def _commit(path: Path, updates: list[tuple[str, str, str]], regenerated: list[P
 
     These are mechanical, machine-generated commits, so they are not signed off.
     """
+
+    def short(value: str) -> str:
+        return value[:12] if _COMMIT.fullmatch(value) else value
+
     body = "\n".join(
-        f"- {name}: {previous} → {new}" if previous != new else f"- {name}: new digests for {new}"
+        f"- {name}: {short(previous)} → {short(new)}"
+        if previous != new
+        else f"- {name}: new digests for {new}"
         for name, previous, new in updates
     )
     message = f"deps: bump pinned tool releases\n\n{body}\n"
@@ -576,12 +582,12 @@ def main(
     path: Path,
     ty_config: Path | None,
     argv: list[str],
-    regenerate: Callable[[list[str]], list[Path]] = lambda names: [],
+    regenerate: Callable[[dict[str, tuple[str, str]]], list[Path]] = lambda moved: [],
 ) -> None:
     """Bump the pins in `path`.
 
-    `regenerate` gets the names of the moved pins once `path` is written, and returns the files it
-    rewrote, which `--commit` commits with `path`.
+    `regenerate` gets the previous and new release or commit of each moved pin once `path` is written,
+    and returns the files it rewrote, which `--commit` commits with `path`.
     """
     args = _parse_args(argv)
     try:
@@ -607,7 +613,13 @@ def main(
         content = json.dumps(data, indent=2) + "\n"
         if content != original:
             atomic_write_text(path, content)
-        regenerated = regenerate([name for name, _, _ in updates])
+        try:
+            regenerated = regenerate({name: (previous, new) for name, previous, new in updates})
+        except BaseException:
+            # A second bump would find the pins up to date and skip `regenerate`. Restore the previous
+            # pins, so that it moves them and runs `regenerate` again.
+            atomic_write_text(path, original)
+            raise
         if args.commit and updates:
             _commit(path, updates, regenerated)
     except (

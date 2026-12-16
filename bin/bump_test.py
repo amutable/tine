@@ -59,7 +59,7 @@ class GitPin(unittest.TestCase):
 
     def test_takes_the_commit_the_ref_points_at(self) -> None:
         pin = self.pin()
-        self.assertEqual(bump._bump_ref("hello", pin), ("0" * 12, self.head[:12]))
+        self.assertEqual(bump._bump_ref("hello", pin), ("0" * 40, self.head))
         self.assertEqual(pin["commit"], self.head)
 
     def test_leaves_a_pin_that_has_not_moved(self) -> None:
@@ -99,7 +99,7 @@ class GitPin(unittest.TestCase):
         with contextlib.chdir(enclosing):
             for pin in (self.pin(), self.pin() | {"path": "debian"}):
                 with self.subTest(pin=pin):
-                    self.assertEqual(bump._bump_ref("hello", pin), ("0" * 12, changed[:12]))
+                    self.assertEqual(bump._bump_ref("hello", pin), ("0" * 40, changed))
 
     def commit_file(self, path: str) -> str:
         """Commit a file at `path` in the repository; the hash of the commit."""
@@ -116,7 +116,7 @@ class GitPin(unittest.TestCase):
         self.commit_file("src/main.c")
         self.commit()
         pin = self.pin() | {"path": "debian"}
-        self.assertEqual(bump._bump_ref("hello", pin), ("0" * 12, changed[:12]))
+        self.assertEqual(bump._bump_ref("hello", pin), ("0" * 40, changed))
         self.assertEqual(pin["commit"], changed)
 
     def test_fails_on_a_path_that_the_ref_lacks(self) -> None:
@@ -138,7 +138,7 @@ class GitPin(unittest.TestCase):
         # :debian/, then one in debian/, and check that the bump pins the commit that changes :debian/.
         changed = self.commit_file(":debian/rules")
         self.commit_file("debian/rules")
-        self.assertEqual(bump._bump_ref("hello", self.pin() | {"path": ":debian"}), ("0" * 12, changed[:12]))
+        self.assertEqual(bump._bump_ref("hello", self.pin() | {"path": ":debian"}), ("0" * 40, changed))
 
     def test_rejects_a_path_that_is_not_a_plain_relative_path(self) -> None:
         # Check that the bump rejects an absolute `path` and a `path` that is empty or not a string before
@@ -155,21 +155,28 @@ class GitPin(unittest.TestCase):
         bump.main(data, None, ["--all"])
         self.assertEqual(json.loads(data.read_text())["hello"]["commit"], self.head)
 
-    def test_commits_what_regenerate_rewrote_with_the_pins(self) -> None:
-        # A project rewrites files that depend on a moved pin. Check that `regenerate` gets the names of
-        # the moved pins, and that `--commit` commits the files it returns in the same commit, including
-        # a file that git does not track yet.
+    def project(self) -> tuple[Path, Path]:
+        """Return a git repository with pins.json, which pins hello, and a committed file generated."""
         project = self.root / "project"
         git(self.root, "init", "--quiet", str(project))
         data = project / "pins.json"
         data.write_text(json.dumps({"hello": self.pin()}))
-        generated = project / "generated"
-        generated.write_text("old\n")
+        (project / "generated").write_text("old\n")
         git(project, "add", "--all")
         git(project, "commit", "--quiet", "--message=start")
+        return project, data
 
-        def regenerate(moved: list[str]) -> list[Path]:
-            self.assertEqual(moved, ["hello"])
+    def test_commits_what_regenerate_rewrote_with_the_pins(self) -> None:
+        # A project rewrites files that depend on a moved pin. Check that `regenerate` gets the previous
+        # and new commit of each moved pin after the data file contains the new commit, and that
+        # `--commit` commits the files it returns in the same commit, including a file that git does not
+        # track yet.
+        project, data = self.project()
+        generated = project / "generated"
+
+        def regenerate(moved: dict[str, tuple[str, str]]) -> list[Path]:
+            self.assertEqual(moved, {"hello": ("0" * 40, self.head)})
+            self.assertEqual(json.loads(data.read_text())["hello"]["commit"], self.head)
             generated.write_text("new\n")
             (project / "untracked").write_text("new\n")
             return [generated, project / "untracked"]
@@ -186,6 +193,22 @@ class GitPin(unittest.TestCase):
             bump.main(data, None, ["--all", "--commit"], regenerate)
         self.assertEqual(git(project, "status", "--porcelain"), "")
         self.assertEqual(git(project, "show", "--name-only", "--format="), "generated\npins.json\nuntracked")
+        self.assertIn(
+            f"- hello: {'0' * 12} → {self.head[:12]}", git(project, "show", "--format=%B", "--no-patch")
+        )
+
+    def test_a_failing_regenerate_restores_the_pins(self) -> None:
+        # A second bump after a failure of `regenerate` must move the pins and run `regenerate` again.
+        # Check that the data file contains the previous pins after `regenerate` fails.
+        project, data = self.project()
+        original = data.read_text()
+
+        def regenerate(moved: dict[str, tuple[str, str]]) -> list[Path]:
+            raise SystemExit("hook failed")
+
+        with self.assertRaisesRegex(SystemExit, "hook failed"):
+            bump.main(data, None, ["--all"], regenerate)
+        self.assertEqual(data.read_text(), original)
 
 
 class ReleasePin(unittest.TestCase):

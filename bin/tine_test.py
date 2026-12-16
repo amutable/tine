@@ -17,6 +17,7 @@ import os
 import re
 import runpy
 import select
+import shlex
 import signal
 import subprocess
 import sys
@@ -599,6 +600,14 @@ class TestLocalSettings(unittest.TestCase):
         tine.project_settings(root)
         (root / tine.LOCAL_SETTINGS).write_text(table)
         with self.assertRaisesRegex(SystemExit, rf"\[github\] in .*{tine.LOCAL_SETTINGS} belongs in"):
+            tine.project_settings(root)
+
+    def test_bump_section_only_in_tine_toml(self) -> None:
+        # The bump workflow runs the hook from tine.toml only. Check that tine refuses [bump] in
+        # tine.local.toml.
+        root = scratch(self)
+        (root / tine.LOCAL_SETTINGS).write_text('[bump]\nhook = "hook"\n')
+        with self.assertRaisesRegex(SystemExit, rf"\[bump\] in .*{tine.LOCAL_SETTINGS} belongs in"):
             tine.project_settings(root)
 
     def test_local_unknown_key(self) -> None:
@@ -3160,6 +3169,83 @@ class TestRegenerateBootstrap(unittest.TestCase):
         self.assertEqual(self.regenerate(["tine"]), ([], []))
 
 
+class TestRunBumpHook(unittest.TestCase):
+    """`tine bump` runs the hook in [bump] of tine.toml after it moves pins."""
+
+    @override
+    def setUp(self) -> None:
+        self.root = scratch(self, "tine-test-project.")
+        # A hook that records its working directory and stdin in `runs` and prints two files.
+        self.runs = self.root / "runs"
+        self.hook('{"files": ["a", "b/c"]}', f'echo "$PWD $(cat)" >> {self.runs}')
+
+    def hook(self, output: str, command: str = "") -> None:
+        hook = self.root / "hook"
+        hook.write_text(f"#!/bin/sh\n{command}\necho {shlex.quote(output)}\n")
+        hook.chmod(0o755)
+
+    def test_the_hook_gets_the_moved_pins(self) -> None:
+        # The hook runs in the project root and reads a JSON object with the previous and new value of
+        # each moved pin from stdin. Check that tine returns the files in the JSON object that the hook
+        # prints, relative to the project root.
+        files = tine.run_bump_hook(self.root, "hook", {"fedora": ("a" * 40, "b" * 40)})
+        self.assertEqual(files, [self.root / "a", self.root / "b/c"])
+        moved = {"moved": {"fedora": {"previous": "a" * 40, "new": "b" * 40}}}
+        self.assertEqual(self.runs.read_text().splitlines(), [f"{self.root} {json.dumps(moved)}"])
+
+    def test_no_moved_pin_runs_no_hook(self) -> None:
+        # A bump that moves no pin changes nothing that the hook could follow. Check that tine doesn't
+        # run the hook, and runs nothing without a hook.
+        self.assertEqual(tine.run_bump_hook(self.root, "hook", {}), [])
+        self.assertEqual(tine.run_bump_hook(self.root, None, {"fedora": ("a", "b")}), [])
+        self.assertFalse(self.runs.exists())
+
+    def test_a_failing_hook_fails_the_bump(self) -> None:
+        # bump.main() fails on a CalledProcessError. Check that a hook that exits with an error, without
+        # reading stdin, raises one.
+        (self.root / "hook").write_text("#!/bin/sh\nexit 1\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            tine.run_bump_hook(self.root, "hook", {"fedora": ("a", "b")})
+
+    def test_a_hook_without_files(self) -> None:
+        # A hook that changes no file prints an object without `files`. Check that tine commits no file.
+        self.hook("{}")
+        self.assertEqual(tine.run_bump_hook(self.root, "hook", {"fedora": ("a", "b")}), [])
+
+    def test_invalid_output(self) -> None:
+        # Check that tine refuses output that is no JSON object, an unknown key and files that are no list
+        # of relative paths.
+        for output, error in (
+            ("a", "printed no JSON object: Expecting value"),
+            ("[]", "printed no JSON object"),
+            ('{"file": ["a"]}', "printed unsupported keys: file"),
+            ('{"files": "a"}', "must be a list of relative paths"),
+            ('{"files": ["/a"]}', "must be a list of relative paths"),
+            ('{"files": [""]}', "must be a list of relative paths"),
+            ('{"files": ["."]}', "must be a list of relative paths"),
+            ('{"files": ["a/.."]}', "must be a list of relative paths"),
+        ):
+            with self.subTest(output=output):
+                self.hook(output)
+                with self.assertRaisesRegex(SystemExit, error):
+                    tine.run_bump_hook(self.root, "hook", {"fedora": ("a", "b")})
+
+    def test_the_hook_in_tine_toml(self) -> None:
+        # Check that tine reads the hook from [bump] in tine.toml, and refuses an unknown key and a hook
+        # that is no relative path.
+        self.assertIsNone(tine.bump_hook(self.root, {}))
+        self.assertEqual(tine.bump_hook(self.root, {"bump": {"hook": "tools/hook"}}), "tools/hook")
+        tables: list[tuple[dict[str, object], str]] = [
+            ({"hooks": "hook"}, "unsupported keys: hooks"),
+            ({"hook": "/hook"}, "must be a relative path"),
+            ({"hook": "../hook"}, "must be a relative path"),
+            ({"hook": 1}, "must be a relative path"),
+        ]
+        for table, error in tables:
+            with self.subTest(table=table), self.assertRaisesRegex(SystemExit, error):
+                tine.bump_hook(self.root, {"bump": table})
+
+
 class TestGitExcludes(RepositoryTestCase):
     """What a `.gitignore` this command may not write says, said where only the checkout reads it."""
 
@@ -3716,21 +3802,28 @@ class TestMain(unittest.TestCase):
 
     def test_bump_reads_the_pins_next_to_the_configuration(self) -> None:
         # A project with tine.toml in tine/ keeps tine.lock.json in tine/ as well. Check that bump
-        # updates that file, and that a moved pin reaches regenerate_bootstrap().
+        # updates that file, and that a moved pin reaches regenerate_bootstrap() and the hook in
+        # tine/tine.toml. The callback returns the files of both, which `--commit` commits.
         root = scratch(self)
         (root / tine.CONFIG_DIR).mkdir()
-        (root / tine.CONFIG_DIR / tine.CONFIG).write_text("")
+        (root / tine.CONFIG_DIR / tine.CONFIG).write_text('[bump]\nhook = "tools/hook"\n')
+        moved = {"tine": ("a" * 40, "b" * 40)}
         with (
             unittest.mock.patch.object(tine, "project_root", return_value=root),
             unittest.mock.patch.object(tine, "prepare_buck"),
-            unittest.mock.patch.object(tine, "regenerate_bootstrap", return_value=[]) as regenerate,
+            unittest.mock.patch.object(
+                tine, "regenerate_bootstrap", return_value=[root / "a"]
+            ) as regenerate,
+            unittest.mock.patch.object(tine, "run_bump_hook", return_value=[root / "b"]) as hook,
             unittest.mock.patch("bump.main") as main,
         ):
             tine.main(["bump", "--all"])
             path, _, _, callback = main.call_args.args
-            callback(["tine"])
+            files = callback(moved)
         self.assertEqual(path, root / tine.CONFIG_DIR / tine.PINS)
-        regenerate.assert_called_once_with(root, ["tine"])
+        self.assertEqual(files, [root / "a", root / "b"])
+        regenerate.assert_called_once_with(root, moved)
+        hook.assert_called_once_with(root, "tools/hook", moved)
 
     def test_no_such_command(self) -> None:
         with self.assertRaisesRegex(SystemExit, "no such command: nope"):

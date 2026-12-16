@@ -91,6 +91,34 @@ tine bump --tool ruff
 `bump` writes the newest release, artifacts, digests and sizes back into the file. `--all` updates every
 pin in the file, and `--commit` commits the result.
 
+A project can keep other files in step with its pins, such as a CI configuration that names a pinned
+commit. Name a program that updates them in `[bump]` of `tine.toml`, with a path relative to the project
+root:
+
+```toml
+[bump]
+hook = "tools/bump-hook"
+```
+
+When `bump` moves a pin, it runs the program in the project root after it writes `tine.lock.json`. The
+program reads a JSON object from stdin. Its `moved` key maps the name of each moved pin to its previous and
+new release, or commit for a git pin. A pin that only got new digests has the same release in both:
+
+```json
+{"moved": {"ruff": {"previous": "0.15.1", "new": "0.15.2"}}}
+```
+
+The program prints a JSON object to stdout. Its `files` key lists the files that the program changed, with
+paths relative to the project root:
+
+```json
+{"files": [".packit.yml"]}
+```
+
+`--commit` commits the files with the pins. A program that changed no file prints `{}`. When the program
+fails or prints anything other than such an object, `bump` restores the previous pins in `tine.lock.json` and
+fails. The bump workflow on GitHub only sees committed files, so tine refuses `[bump]` in `tine.local.toml`.
+
 `bump` also fills in a new pin. Write the entry with `repository` or `url`, `release` and each platform's
 `artifact`, leave out `sha256` and `size`, and run `bump` for that tool. An artifact name that contains the
 release version, such as `syft_1.54.1_linux_amd64.tar.gz` in release `v1.54.1`, is matched to the

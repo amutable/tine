@@ -274,6 +274,10 @@ another package doesn't move it. `tine bump` fails if the tip of `ref` has no di
 a `path` on any other git pin in `tine.lock.json` the same way, but the tools that read those pins, such as
 `bin/tine` for the `tine` pin, still take the whole tree of the commit.
 
+When other files of the project name a packaging commit, such as a CI configuration, a
+[hook](http.md#updating-the-pins) in `[bump]` of `tine.toml` can update them whenever `tine bump` moves the
+pin.
+
 The build fails if the pin file has no entry for the branch's distro. It checks only that entry, so an entry
 for another distro can have other keys. `commit` is a full commit hash in lowercase. The build fetches `ref`
 from `repository` over the network and fails unless `commit` is on it. It then builds `<package>.spec` from
