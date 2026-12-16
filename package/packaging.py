@@ -74,7 +74,9 @@ def check_out(pin: Path, distro: str, out: Path) -> None:
         url = str(Path(url).absolute())
     with tempfile.TemporaryDirectory() as repository:
         subprocess.run(["git", "init", "--quiet", "--bare", repository], check=True)
-        git = ["git", f"--git-dir={repository}", f"--work-tree={out}"]
+        # Avoid background `git maintenance run --auto` in the background; that would write into the
+        # repository while the end of this block deletes it, and the deletion then fails.
+        git = ["git", "-c", "maintenance.auto=false", f"--git-dir={repository}", f"--work-tree={out}"]
         subprocess.run([*git, "remote", "add", "origin", url], check=True)
         # A repository can contain much more than the packaging: the upstream sources and their history, or
         # the packaging of every other package. The fetch of a `path` leaves out the contents of the files,
