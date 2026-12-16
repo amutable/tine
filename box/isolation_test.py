@@ -601,6 +601,34 @@ class TestMountContexts(unittest.TestCase):
             )
         self.assertEqual(process.returncode, 0, process.stderr)
 
+    def test_a_busy_strict_unmount_names_the_processes_that_use_the_mount(self) -> None:
+        # A strict unmount fails with EBUSY while a process uses the mount. Start `sleep` with its working
+        # directory in a strictly unmounted bind and check that the error names the process and its
+        # working directory.
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as directory:
+            root = Path(directory).resolve()
+            source, target = root / "source", root / "target"
+            source.mkdir()
+            target.mkdir()
+            sleep = None
+            try:
+                with (
+                    self.assertRaises(OSError) as raised,
+                    isolation.Bind(source, target, strict_unmount=True) as mounted,
+                ):
+                    mounted.mount()
+                    sleep = subprocess.Popen(["sleep", "infinity"], cwd=target)
+            finally:
+                # While `sleep` runs, the strict unmount fails and leaves the bind mounted. Stop `sleep`
+                # and unmount the bind here.
+                if sleep is not None:
+                    sleep.kill()
+                    sleep.wait()
+                    isolation.umount2(target, isolation.MNT_DETACH)
+            assert sleep is not None
+            self.assertEqual(raised.exception.errno, errno.EBUSY)
+            self.assertIn(f"used by {sleep.pid} (sleep) cwd {target}", str(raised.exception))
+
     def test_bind_of_symlink_unmounts_without_following_it(self) -> None:
         with tempfile.TemporaryDirectory(dir="/var/tmp") as directory:
             root = Path(directory)
