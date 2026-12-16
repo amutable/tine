@@ -547,6 +547,26 @@ def _commit(path: Path, updates: list[tuple[str, str, str]], regenerated: list[P
     )
 
 
+def _require_clean(directory: Path) -> None:
+    """Fail when tracked files have uncommitted changes, which `--commit` would commit with the pins."""
+    status = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(directory),
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--ignore-submodules",
+        ],
+        check=True,
+        stdout=subprocess.PIPE,
+        encoding="utf-8",
+    )
+    if status.stdout:
+        raise ValueError(f"--commit needs committed tracked files, but these have changes:\n{status.stdout}")
+
+
 def _selected_names(args: argparse.Namespace, data: dict[str, Any]) -> list[str]:
     if args.all:
         return list(data)
@@ -591,6 +611,8 @@ def main(
     """
     args = _parse_args(argv)
     try:
+        if args.commit:
+            _require_clean(path.parent)
         original = path.read_text(encoding="utf-8")
         data = _object(json.loads(original), str(path))
         python_minor = functools.cache(lambda: _python_minor(ty_config))

@@ -89,7 +89,8 @@ tine bump --tool ruff
 ```
 
 `bump` writes the newest release, artifacts, digests and sizes back into the file. `--all` updates every
-pin in the file, and `--commit` commits the result.
+pin in the file, and `--commit` commits the result. `--commit` fails when a tracked file has uncommitted
+changes, because it commits the files that it rewrites as they are in the working tree.
 
 A project can keep other files in step with its pins, such as a CI configuration that names a pinned
 commit. Name a program that updates them in `[bump]` of `tine.toml`, with a path relative to the project

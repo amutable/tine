@@ -210,6 +210,16 @@ class GitPin(unittest.TestCase):
             bump.main(data, None, ["--all"], regenerate)
         self.assertEqual(data.read_text(), original)
 
+    def test_commit_needs_committed_tracked_files(self) -> None:
+        # `--commit` commits every file that `regenerate` returns as it is in the working tree. Check
+        # that it fails before it moves a pin when a tracked file has uncommitted changes.
+        project, data = self.project()
+        original = data.read_text()
+        (project / "generated").write_text("edited\n")
+        with self.assertRaisesRegex(SystemExit, "these have changes:\n M generated"):
+            bump.main(data, None, ["--all", "--commit"])
+        self.assertEqual(data.read_text(), original)
+
 
 class ReleasePin(unittest.TestCase):
     """The release path with GitHub stubbed out, so only tine's own decisions are under test.
