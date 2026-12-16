@@ -787,6 +787,32 @@ class chroot:
             self.root_fd = -1
 
 
+def _users(mount: str) -> str:
+    """Describe the processes whose root, working directory, executable or open files are under `mount`."""
+    # The sandbox has no PID namespace. A process that a package script starts in the background therefore
+    # keeps running after the package manager exits. A strict unmount of the root then fails with EBUSY.
+    users = []
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        links = [f"/proc/{pid}/{name}" for name in ("root", "cwd", "exe")]
+        try:
+            links += [f"/proc/{pid}/fd/{fd}" for fd in os.listdir(f"/proc/{pid}/fd")]
+            with open(f"/proc/{pid}/comm") as stream:
+                command = stream.read().strip()
+        # The process exited, or it belongs to another user.
+        except OSError:
+            continue
+        for link in links:
+            try:
+                path = os.readlink(link)
+            except OSError:
+                continue
+            if path == mount or path.startswith(mount.rstrip("/") + "/"):
+                users.append(f"{pid} ({command}) {link.removeprefix(f'/proc/{pid}/')} {path}")
+    return f"used by {'; '.join(users)}" if users else "and tine found no process that uses it"
+
+
 class _Mount:
     """A filesystem that the context builds as a detached mount, for `attach()` or `mount()` at `target`.
 
@@ -824,7 +850,12 @@ class _Mount:
         self.fd = -1
         if self._mounted is not None:
             mounted, self._mounted = self._mounted, None
-            umount2(mounted, self._unmount_flags | UMOUNT_NOFOLLOW)
+            try:
+                umount2(mounted, self._unmount_flags | UMOUNT_NOFOLLOW)
+            except OSError as error:
+                if error.errno == errno.EBUSY:
+                    error.strerror = f"{error.strerror}, {_users(mounted)}"
+                raise
 
     def attach(self, root: int = AT_FDCWD) -> None:
         """Attach the mount at `target`, resolved inside the directory `root`, and keep it attached."""
