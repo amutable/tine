@@ -13,14 +13,23 @@ import re
 import signal
 import sys
 import tomllib
-from collections.abc import Generator, Mapping
+from collections.abc import Container, Generator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import cast
 
 import cache_shim
-from util import atomic_write_text, buck2_argv, cache_home, fail, object_table, resolved, write_if_changed
+from util import (
+    atomic_write_text,
+    buck2_argv,
+    cache_home,
+    fail,
+    object_table,
+    plain_tree_path,
+    resolved,
+    write_if_changed,
+)
 
 import isolation
 
@@ -50,6 +59,7 @@ SETTINGS_CELL = "settings"
 COMMAND = "bin/tine"
 COMMANDS = "commands"
 GITHUB = "github"
+BUMP = "bump"
 COMMAND_PATH = Path(__file__).with_suffix("")
 MOUNTS = "mounts"
 MOUNT_CONFIG = f"{HOME}/tine-mounts.toml"
@@ -261,12 +271,14 @@ def project_settings(root: Path) -> dict[str, dict[str, object]]:
     config = config_path(root)
     for path in (config, config.with_name(LOCAL_SETTINGS)):
         settings = read_toml(path)
-        if extra := sorted(set(settings) - {BUCK2, COMMANDS, BUCKCONFIG, GITHUB, cache_shim.SECTION}):
+        if extra := sorted(set(settings) - {BUCK2, BUMP, COMMANDS, BUCKCONFIG, GITHUB, cache_shim.SECTION}):
             fail(f"{path} has unknown sections: {', '.join(extra)}")
         # A GitHub runner sees only committed files. tine//github:configure therefore reads [github] from
-        # tine.toml only, and [github] in tine.local.toml would have no effect.
-        if GITHUB in settings and path.name != CONFIG:
-            fail(f"[{GITHUB}] in {path} belongs in {CONFIG}, which the GitHub runners read")
+        # tine.toml only, and [github] in tine.local.toml would have no effect. A hook in [bump] of
+        # tine.local.toml would not run in the bump workflow either.
+        for section in (GITHUB, BUMP):
+            if section in settings and path.name != CONFIG:
+                fail(f"[{section}] in {path} belongs in {CONFIG}, which the GitHub runners read")
         for section, table in settings.items():
             values = object_table(table, f"[{section}] in {path}")
             if section == cache_shim.SECTION and path.name == CONFIG:
@@ -2223,7 +2235,7 @@ def cache_status_command(root: Path, arguments: list[str]) -> None:
     cache_shim.status(configured)
 
 
-def regenerate_bootstrap(root: Path, moved: list[str]) -> list[Path]:
+def regenerate_bootstrap(root: Path, moved: Container[str]) -> list[Path]:
     """Rewrite `bin/tine`, `.buckconfig` and the workflows with the tine that `moved` pins, if it moved.
 
     Return the files that it rewrote.
@@ -2249,10 +2261,60 @@ def regenerate_bootstrap(root: Path, moved: list[str]) -> list[Path]:
     return [command, root / ".buckconfig", *changed]
 
 
+def bump_hook(root: Path, settings: dict[str, dict[str, object]]) -> str | None:
+    """Return the path of the program that `hook` in [bump] names, relative to the project root."""
+    source = config_path(root)
+    table = settings.get(BUMP, {})
+    if extra := sorted(set(table) - {"hook"}):
+        fail(f"[{BUMP}] in {source} has unsupported keys: {', '.join(extra)}")
+    hook = table.get("hook")
+    if hook is not None and (not isinstance(hook, str) or not plain_tree_path(hook)):
+        fail(f"hook in [{BUMP}] in {source} must be a relative path like a/b, not {hook!r}")
+    return hook
+
+
+def run_bump_hook(root: Path, hook: str | None, moved: Mapping[str, tuple[str, str]]) -> list[Path]:
+    """Run `hook` with the previous and new release or commit of each moved pin.
+
+    Return the files that the hook changed.
+    """
+    import json
+    import subprocess
+    import tempfile
+
+    if hook is None or not moved:
+        return []
+    pins = {name: {"previous": previous, "new": new} for name, (previous, new) in moved.items()}
+    # main() restores the default action of SIGPIPE. A hook that exits without reading a pipe on its stdin
+    # would kill tine when it writes to the pipe. A file on stdin can't raise SIGPIPE.
+    with tempfile.TemporaryFile("w+", encoding="utf-8") as stdin:
+        json.dump({"moved": pins}, stdin)
+        stdin.seek(0)
+        printed = subprocess.run(
+            [root / hook], cwd=root, check=True, stdin=stdin, stdout=subprocess.PIPE, encoding="utf-8"
+        )
+    try:
+        output = json.loads(printed.stdout)
+    except json.JSONDecodeError as error:
+        fail(f"{hook} printed no JSON object: {error}")
+    if not isinstance(output, dict):
+        fail(f"{hook} printed no JSON object")
+    if extra := sorted(set(output) - {"files"}):
+        fail(f"{hook} printed unsupported keys: {', '.join(extra)}")
+    files = output.get("files", [])
+    if not isinstance(files, list) or not all(
+        isinstance(file, str) and plain_tree_path(file) for file in files
+    ):
+        fail(f"files that {hook} printed must be a list of relative paths like a/b")
+    return [root / file for file in files]
+
+
 def bump_command(root: Path, arguments: list[str]) -> None:
     """Update the pins in this project's tine.lock.json."""
     # The pin format can differ between tine checkouts, so the bin/tine of the project's tine cell runs bump.
-    prepare_buck(root, project_settings(root), ["bump", *arguments], refresh_config=False)
+    settings = project_settings(root)
+    prepare_buck(root, settings, ["bump", *arguments], refresh_config=False)
+    hook = bump_hook(root, settings)
     import bump
 
     # bump reads the Python version that ty checks against. ty reads ty.toml when it exists, and
@@ -2264,7 +2326,7 @@ def bump_command(root: Path, arguments: list[str]) -> None:
         config_path(root).parent / PINS,
         ty_config,
         arguments,
-        lambda moved: regenerate_bootstrap(root, moved),
+        lambda moved: regenerate_bootstrap(root, moved) + run_bump_hook(root, hook, moved),
     )
 
 
