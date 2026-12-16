@@ -15,9 +15,11 @@ def main() -> None:
     if sys.version_info < (3, 12):  # noqa: UP036
         raise SystemExit("tine: Python 3.12 or newer is required")
     # Isolated mode omits source directories from sys.path; resolve the command so a symlink still
-    # loads every module from its own checkout. The cell root is on it for the shared helpers.
+    # loads every module from its own checkout. The cell root is on it for the shared helpers. box/
+    # contains the namespace helpers that tine.py imports, and github/ contains the modules of `tine github`.
     directory = Path(__file__).resolve().parent
-    sys.path[:0] = [str(directory), str(directory.parent), str(directory.parent / "box")]
+    cell = directory.parent
+    sys.path[:0] = [str(directory), str(cell), str(cell / "box"), str(cell / "github")]
     import tine
 
     tine.main(sys.argv[1:])

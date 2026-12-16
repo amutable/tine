@@ -36,7 +36,8 @@ version an image derives from it. A build also runs the host's `git` to fetch gi
 `git` and `/bin/sh` to fetch the git dependencies of Rust projects. It unpacks the pinned Python with the
 host's `python3`. Every other tool a build runs is pinned. The first [`tine`](bin/tine) invocation that runs
 Buck fetches and verifies the pinned Buck2 binary into `${XDG_CACHE_HOME:-~/.cache}/tine/buck2` (one
-directory per pin, safe to delete); everything else is fetched and cached by Buck itself.
+directory per pin, safe to delete), and `tine github` fetches the pinned `gh` the same way. Everything else
+is fetched and cached by Buck itself.
 
 ### HOME directory
 
@@ -119,8 +120,9 @@ bin/tine buck build //packages/...
 The first run of `bin/tine` clones the pinned commit into `tine/`. `init --bootstrap` lists `/tine/` in the
 `.gitignore` that it writes, and asks you to add it to a `.gitignore` that exists. `tine bump --tool tine`
 moves the pin to the newest commit of the branch it follows, and so does `tine bump --all`. Each of them also
-rewrites `bin/tine` and `.buckconfig` with the newly pinned tine, and `--commit` commits the two files with
-the pin.
+rewrites `bin/tine`, `.buckconfig` and the
+[copies of tine's workflows](#pull-requests-for-pin-bumps-and-catalog-refreshes) with the newly pinned
+tine, and `--commit` commits the changed files with the pin.
 
 Every run of `bin/tine` moves the checkout to the pinned commit, as long as the checkout is still at the
 commit that `bin/tine` checked out last. A checkout on a branch, with commits of your own or with
@@ -132,8 +134,8 @@ git -C tine fetch
 git -C tine checkout --detach 3f2a9c81d0e4
 ```
 
-In a project that already has a `.buckconfig`, `init --bootstrap` writes only `bin/tine` and the pin. Run
-it there to update `bin/tine` without moving the pin:
+In a project that already has a `.buckconfig`, `init --bootstrap` writes only `bin/tine`, `.buckconfig` and
+the pin. Run it there to update `bin/tine` without moving the pin:
 
 ```sh
 bin/tine init --bootstrap
@@ -173,7 +175,7 @@ Image versions can be derived from the project's Git history; see
 
 ### Pull requests for pin bumps and catalog refreshes
 
-`tine//github:configure` writes GitHub workflows that update the project's pins and catalog
+`tine github configure` writes GitHub workflows that update the project's pins and catalog
 every Sunday and open a pull request with the result. The workflows need a project that pins tine with
 [`init --bootstrap`](#pinning-tine-without-a-submodule), because they run the project's `bin/tine` to
 clone the pinned tine on a fresh runner. They also wait for the pull request's CI to start, so the project
@@ -194,7 +196,7 @@ Run the command once. It also sets up the deploy key that the workflows push wit
 `tine.toml`:
 
 ```sh
-bin/tine buck run tine//github:configure
+bin/tine github configure
 ```
 
 The command copies tine's own `.github/workflows/bump.yml` into the project, and its
@@ -202,27 +204,28 @@ The command copies tine's own `.github/workflows/bump.yml` into the project, and
 starts with an `@generated` line. When `tine bump` moves the tine pin, it rewrites the copies that start
 with that line. It writes no missing workflow, so you can delete a workflow that you don't want. To change
 a copy, delete its `@generated` line first. tine then leaves the file alone, and you update it by hand.
-`tine//github:configure` also leaves alone an existing workflow file without that line, so delete workflows
+`tine github configure` also leaves alone an existing workflow file without that line, so delete workflows
 that you copied from tine by hand before you run it. The refresh workflow refreshes the `catalog` cell. If
 the project locks boxes in another package, add the package to the `refresh-catalog` command in the copied
 workflow and delete its `@generated` line.
 
-`tine//github:configure` fails if the `repository` key is missing, or if the repository has another name on
+`tine github configure` fails if the `repository` key is missing, or if the repository has another name on
 GitHub, for example after a rename. When `tine bump` moves the tine pin, it also fails without the key if a
-copy still starts with the `@generated` line. By then it has moved the pin, and a second `tine bump` doesn't
-rewrite the copies. Add the key, then rewrite the copies and commit the changes:
+copy still starts with the `@generated` line, and it keeps the previous pin. Add the key and run `tine bump`
+again.
+
+If you rename the repository, change the key, then rewrite the copies and commit the changes:
 
 ```sh
-bin/tine buck run tine//github:update-workflows
+bin/tine github update-workflows
 ```
 
-If you rename the repository, change the key and run the same command. The copies skip their jobs in a
-repository with any other name, including the bump job that would rewrite them. tine's own bump and refresh
-workflows run only in `amutable/tine`.
+The copies skip their jobs in a repository with any other name, including the bump job that would rewrite
+them. tine's own bump and refresh workflows run only in `amutable/tine`.
 
 If `tine.lock.json` pins a private git repository by its `repository` URL, the workflows need a token for
 it. Create a token with read access to the contents of that one repository, and store it as a secret of the
-project's `self` environment. `tine//github:configure` limits that environment to the default branch, so a
+project's `self` environment. `tine github configure` limits that environment to the default branch, so a
 workflow on another branch can't read the token.
 
 ```sh
@@ -241,7 +244,7 @@ Write each URL as `tine.lock.json` pins it: `https://`, the host and the reposit
 trailing `/`. tine refuses a URL with a user name, a query or `%` escapes, and a path with other characters
 than letters, digits and `.-_~`. Before their first `bin/tine` command, the copies tell git to use the token
 for every URL that starts with the repository's URL. If the job can't read the secret, that step fails and
-names the secret. Run `tine//github:configure` again after you change the table. `tine bump` writes the step
+names the secret. Run `tine github configure` again after you change the table. `tine bump` writes the step
 again from the table whenever it moves the tine pin.
 
 A release pin of a private repository still fails, because `tine bump` reads GitHub releases with the token
@@ -251,11 +254,15 @@ A second run keeps the deploy key if the repository still has the key and the `D
 `self` environment, and adds a new key otherwise. To replace the key, pass `--rotate-deploy-key`:
 
 ```sh
-bin/tine buck run tine//github:configure -- --rotate-deploy-key
+bin/tine github configure --rotate-deploy-key
 ```
 
 While a pull request or a failure issue that a workflow opened is still open, the next runs of that
 workflow do nothing.
+
+A workflow that you write yourself can open pull requests the same way. Copy the `environment`,
+`permissions`, the checkout step and the `GH_TOKEN` of the copied bump workflow into it, and run the change
+with `bin/tine github pull-request`. `bin/tine github pull-request --help` lists the options.
 
 ### Entry point
 
@@ -277,6 +284,7 @@ tine cache-status        # report on the shim serving the shared build cache
 tine init [<path>]       # write the configuration a project needs, for the checkout this command is in
 tine init --bootstrap    # the same, for a clone of the pinned commit that bin/tine creates
 tine bump <arguments>    # update the pins in the project's tine.lock.json
+tine github <verb>       # set up and run the GitHub workflows that open pull requests for bumps
 tine completion <shell>  # print the completion script for bash, fish or zsh
 ```
 

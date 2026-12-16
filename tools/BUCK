@@ -12,7 +12,7 @@ load("//python:defs.bzl", "python")
 _RELEASE = "catalog//:default.release"
 
 # Every pinned tool is declared in //:tine.lock.json and refreshed by `tine bump` (see docs/user/images.md). Buck
-# fetches and verifies every tool except Buck2, which `bin/tine` fetches.
+# fetches and verifies every tool except Buck2 and gh, which `bin/tine` fetches.
 
 # Relocatable bootstrap Python; 3.14 provides stdlib zstd for RPM payloads.
 # PUBLIC: the toolchain reaching it is `tine//:python_bootstrap`, and a project that declares a
@@ -169,16 +169,6 @@ python.test(
     box = ":dev.box",
     srcs = ["catalog.py", "catalog_test.py"],
     deps = ["//:util"],
-)
-
-# Debian testing has no gh package, so //github:configure runs GitHub's own build of gh. //github:pull-request
-# runs it as well, so that the gh that opens pull requests changes with this pin rather than with the runner
-# image.
-http.tool(
-    name = "gh",
-    path = "bin/gh",
-    spec = _pins["gh"],
-    visibility = ["//github/..."],
 )
 
 # The AWS tools are big and rarely needed, so they get a box of their own. A disk's AMI subtarget writes and

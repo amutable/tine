@@ -1,53 +1,26 @@
 # SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
 # SPDX-License-Identifier: MPL-2.0
 
-"""The scripts of the GitHub workflows that open pull requests for pin bumps and catalog refreshes."""
+"""The modules of `tine github`, which sets up and runs the GitHub workflows of a project."""
 
 load("//python:defs.bzl", "python")
 
-python.binary(
-    name = "pull-request-driver",
-    main = "pull_request.py",
-)
-
-# PUBLIC: the bump and refresh-catalog workflows run it, in tine and in consuming projects.
-command_alias(
-    name = "pull-request",
-    args = ["--gh", "$(location_exec //tools:gh)"],
-    exe = ":pull-request-driver",
-    visibility = ["PUBLIC"],
-)
-
-python.binary(
-    name = "configure-driver",
-    main = "configure.py",
-    deps = ["//:util"],
-)
-
-# PUBLIC: run by a repository admin in a consuming project, and in tine to set up its deploy key. The driver
-# runs on the host, so it uses the host's gh login and ssh-keygen.
-command_alias(
-    name = "configure",
-    args = [
-        "--gh",
-        "$(location_exec //tools:gh)",
+# bin/tine puts github/ on sys.path, and `tine github` imports configure.py and pull_request.py from there.
+# bin:test depends on the library, because tine.py and tine_test.py import both modules.
+python.library(
+    name = "lib",
+    srcs = [
+        "configure.py",
+        "pull_request.py",
     ],
-    exe = ":configure-driver",
-    visibility = ["PUBLIC"],
-)
-
-# PUBLIC: `tine bump` runs it in a consuming project after it moves the tine pin.
-command_alias(
-    name = "update-workflows",
-    args = ["--update"],
-    exe = ":configure-driver",
-    visibility = ["PUBLIC"],
+    visibility = ["//bin:"],
+    deps = ["//:util"],
 )
 
 python.test(
     name = "configure-test",
     box = "//tools:dev.box",
-    srcs = ["configure.py", "configure_test.py"],
-    deps = ["//:util"],
+    srcs = ["configure_test.py"],
+    deps = [":lib"],
     env = {"TINE_WORKFLOWS": "$(location //:workflows)"},
 )

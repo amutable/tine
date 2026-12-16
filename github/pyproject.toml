@@ -2,3 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 
 # Zed needs a Python manifest here to route these files to their own ty instance.
+
+[tool.ty.environment]
+# bin/tine imports these modules with the host's python3.
+python-version = "3.12"
