@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
 # SPDX-License-Identifier: MPL-2.0
 
-"""Tests for `tine//github:configure`."""
+"""Tests for `tine github`."""
 
 import contextlib
 import io
@@ -26,7 +26,7 @@ steps:
   {configure.CREDENTIALS}
   - run: bin/tine help
   - uses: ./.github/actions/gh-runner-setup
-  - run: bin/tine buck run tine//github:pull-request -- --command 'bin/tine bump --all --commit'
+  - run: bin/tine github pull-request --command 'bin/tine bump --all --commit'
 """
 # CONFIG is the tine.toml of a project in the repository acme/os.
 CONFIG = '[github]\nrepository = "acme/os"\n[buckconfig.cells]\nroot = "."\ntine = "tine"\n'
@@ -38,7 +38,7 @@ steps:
   - uses: actions/checkout
   - run: bin/tine help
   - uses: ./tine/.github/actions/gh-runner-setup
-  - run: bin/tine buck run tine//github:pull-request -- --command 'bin/tine bump --all --commit'
+  - run: bin/tine github pull-request --command 'bin/tine bump --all --commit'
 """
 )
 FIRMWARE = "https://github.com/acme/firmware"
@@ -135,10 +135,12 @@ class RepositoryInfoTest(FakeGhTest):
 
 class SetupDeployKeyTest(FakeGhTest):
     def setup(self, rotate: bool = False, permission: str = "ADMIN") -> None:
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stderr(io.StringIO()):
             configure.setup_deploy_key(str(self.gh), self.directory, "o/r", "main", permission, rotate)
 
     def test_a_first_run_adds_a_key_and_its_secret(self) -> None:
+        # A repository without a deploy key gets a write key, the secret that holds its private key and
+        # the branch policy of the environment. Check the key, the secret and the policy.
         self.setup()
         state = self.read_state()
         self.assertEqual(state["keys"], [{"id": 1, "title": configure.TITLE}])
@@ -146,11 +148,13 @@ class SetupDeployKeyTest(FakeGhTest):
         self.assertEqual(state["policies"], [{"name": "main", "type": "branch"}])
 
     def test_a_second_run_leaves_the_key_alone(self) -> None:
+        # A repository that has the key and the secret keeps both. Check that a second run adds no key.
         self.setup()
         self.setup()
         self.assertEqual(self.read_state()["secrets"], {configure.SECRET: 1})
 
     def test_rotation_replaces_the_key(self) -> None:
+        # With `rotate`, a second run adds a new key, stores it in the secret and deletes the old key.
         self.setup()
         self.setup(rotate=True)
         state = self.read_state()
@@ -158,6 +162,8 @@ class SetupDeployKeyTest(FakeGhTest):
         self.assertEqual(state["secrets"], {configure.SECRET: 2})
 
     def test_a_failed_rotation_keeps_the_key_that_the_secret_holds(self) -> None:
+        # Make `gh secret set` fail during a rotation. Check that the repository still has the key that
+        # the secret holds.
         self.setup()
         with mock.patch.dict(os.environ, {"FAKE_GH_FAIL": "secret set"}):
             with self.assertRaises(subprocess.CalledProcessError):
@@ -187,14 +193,11 @@ class ProjectTest(unittest.TestCase):
         for name in configure.NAMES:
             (self.sources / f"{name}.yml").write_text(WORKFLOW)
         self.workflows = self.root / ".github" / "workflows"
-        (self.root / "bin").mkdir()
-        (self.root / "bin" / "tine").write_text("#!/usr/bin/python3\n")
         (self.root / "tine.toml").write_text(CONFIG)
 
     def write(self, update: bool = False) -> None:
-        configure.check_project(self.root, self.cell)
         shutil.copytree(self.sources, self.cell / configure.WORKFLOWS, dirs_exist_ok=True)
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stderr(io.StringIO()):
             configure.write_project(self.root, self.cell, update)
 
     def step(self) -> list[str]:
@@ -222,8 +225,9 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual((self.workflows / "bump.yml").read_text(), COPY)
 
     def test_an_update_writes_the_repository(self) -> None:
-        # A project renames its repository, changes the key in tine.toml and runs update-workflows.
-        # Check that the update writes the new name into the guard of the copy, without gh.
+        # A project renames its repository, changes the key in tine.toml and runs
+        # `tine github update-workflows`. Check that the update writes the new name into the guard of the
+        # copy, without gh.
         self.write()
         config = self.root / "tine.toml"
         config.write_text(config.read_text().replace("acme/os", "acme/distro"))
@@ -233,11 +237,11 @@ class ProjectTest(unittest.TestCase):
 
     def test_an_update_fails_without_a_repository(self) -> None:
         # The update can't write the guard of a copy without the repository. Check that the update from
-        # `tine bump` fails on a project with a copy and without the key. A second `tine bump` moves no
-        # pin and runs no update, so check that the message names the command that does.
+        # `tine bump` fails on a project with a copy and without the key, and that the message names the
+        # key.
         self.write()
         (self.root / "tine.toml").write_text(CONFIG.replace('[github]\nrepository = "acme/os"\n', ""))
-        message = "bump.yml needs the repository .* run `bin/tine buck run tine//github:update-workflows`"
+        message = 'bump.yml needs the repository .* Add repository = "<owner>/<name>" to \\[github\\] in'
         with self.assertRaisesRegex(SystemExit, message):
             self.write(update=True)
 
@@ -266,7 +270,7 @@ class ProjectTest(unittest.TestCase):
         # Copy tine's real workflows from the output of tine//:workflows into a project. Check that each
         # copy starts with the GENERATED line and uses the actions in the tine cell. Check that the guard
         # of each copy names the project's repository. The guard check fails if tine's workflows lack the
-        # guard in the form that configure rewrites.
+        # guard in the form that write_project() rewrites.
         self.add_catalog("catalog")
         self.sources = REAL_WORKFLOWS
         self.write()
@@ -294,8 +298,8 @@ class ProjectTest(unittest.TestCase):
             )
 
     def test_rejects_bad_repositories(self) -> None:
-        # The repository goes between single quotes in a GitHub expression. Check that configure refuses
-        # each value below.
+        # The repository goes between single quotes in a GitHub expression. Check that write_project()
+        # refuses each value below.
         for name in ("systemd", "systemd/systemd/main", "acme/a'b", "acme/${{ github.token }}", "", 1):
             with self.subTest(name=name):
                 (self.root / "tine.toml").write_text(f"[github]\nrepository = {json.dumps(name)}\n")
@@ -348,11 +352,10 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual((self.workflows / "bump.yml").read_text().count("secrets."), 2)
 
     def test_a_url_that_contains_bin_tine(self) -> None:
-        # In the tine/ layout, configure replaces bin/tine with tine/bin/tine in the copy. Check that
+        # In the tine/ layout, write_project() replaces bin/tine with tine/bin/tine in the copy. Check that
         # the replacement leaves a URL that contains bin/tine alone.
         config = self.root / "tine"
-        (config / "bin").mkdir(parents=True)
-        (self.root / "bin" / "tine").rename(config / "bin" / "tine")
+        config.mkdir()
         (self.root / "tine.toml").rename(config / "tine.toml")
         self.add_credentials({"https://git.example.org/bin/tine": "TINE_GIT_TOKEN"}, config / "tine.toml")
         self.cell = config / "tine"
@@ -361,7 +364,7 @@ class ProjectTest(unittest.TestCase):
 
     def test_rejects_bad_urls(self) -> None:
         # Each URL goes into a shell command and into a workflow file, and git rewrites every URL that
-        # starts with it. Check that configure refuses each URL below.
+        # starts with it. Check that write_project() refuses each URL below.
         for url in (
             "http://github.com/acme/firmware",
             "git@github.com:acme/firmware",
@@ -384,7 +387,7 @@ class ProjectTest(unittest.TestCase):
 
     def test_rejects_bad_secret_names(self) -> None:
         # GitHub refuses secret names that start with a digit or with GITHUB_, and names with characters
-        # other than letters, digits and underscores. Check that configure refuses each name below.
+        # other than letters, digits and underscores. Check that write_project() refuses each name below.
         for secret in ("1TOKEN", "GITHUB_TOKEN", "github_token", "FIRMWARE-TOKEN", "A B", ""):
             with self.subTest(secret=secret):
                 (self.root / "tine.toml").write_text("")
@@ -393,13 +396,13 @@ class ProjectTest(unittest.TestCase):
                     self.write()
 
     def test_rejects_a_credentials_value_that_is_not_a_table(self) -> None:
-        # Write a string in place of the [github.credentials] table, and check that configure fails.
+        # Write a string in place of the [github.credentials] table, and check that write_project() fails.
         (self.root / "tine.toml").write_text('[github]\ncredentials = "FIRMWARE_TOKEN"\n')
         with self.assertRaisesRegex(SystemExit, r"\[github.credentials\] in .* is not a table"):
             self.write()
 
     def test_rejects_unknown_keys(self) -> None:
-        # A misspelled table name would leave the copies without the step. Check that configure fails.
+        # A misspelled table name would leave the copies without the step. Check that write_project() fails.
         (self.root / "tine.toml").write_text(f'[github.credential]\n"{FIRMWARE}" = "FIRMWARE_TOKEN"\n')
         with self.assertRaisesRegex(SystemExit, "has unsupported keys: credential"):
             self.write()
@@ -461,8 +464,7 @@ class ProjectTest(unittest.TestCase):
         # A project can keep tine.toml and bin/tine in its tine/ directory, with the checkout in
         # tine/tine/. Check that the copied workflows run tine/bin/tine and the action in tine/tine/.
         config = self.root / "tine"
-        (config / "bin").mkdir(parents=True)
-        (self.root / "bin" / "tine").rename(config / "bin" / "tine")
+        config.mkdir()
         (self.root / "tine.toml").unlink()
         (config / "tine.toml").write_text(
             CONFIG.replace('tine = "tine"\n', 'tine = "tine/tine"\ncatalog = "tine/catalog"\n')
@@ -481,8 +483,9 @@ class ProjectTest(unittest.TestCase):
         self.assertNotRegex(text, r"(?<![\w/])bin/tine")
 
     def test_fails_on_a_workflow_without_a_rewritten_line(self) -> None:
-        # configure rewrites ACTIONS, COMMAND, CREDENTIALS and GUARD in each of tine's workflows. Remove
-        # each line from the workflows in turn, and check that configure fails and writes no copy.
+        # write_project() rewrites ACTIONS, COMMAND, CREDENTIALS and GUARD in each of tine's workflows.
+        # Remove each line from the workflows in turn, and check that write_project() fails and writes no
+        # copy.
         for old in (configure.ACTIONS, configure.COMMAND, configure.CREDENTIALS, configure.GUARD):
             with self.subTest(old=old):
                 for name in configure.NAMES:
@@ -491,36 +494,29 @@ class ProjectTest(unittest.TestCase):
                     self.write()
                 self.assertFalse(self.workflows.exists())
 
-    def test_refuses_symlinked_command(self) -> None:
-        (self.root / "bin" / "tine").unlink()
-        (self.root / "bin" / "tine").symlink_to("../tine/bin/tine")
-        with self.assertRaises(SystemExit):
-            self.write()
 
-
-class MainTest(FakeGhTest):
+class ConfigureTest(FakeGhTest):
     @override
     def setUp(self) -> None:
         super().setUp()
         # The fake gh works on o/r, so the project names o/r in tine.toml.
         self.root = self.directory / "project"
-        self.workflows = self.root / ".github" / "workflows"
+        self.cell = self.root / "tine"
+        self.workflows = self.root / configure.WORKFLOWS
         (self.root / "bin").mkdir(parents=True)
         (self.root / "bin" / "tine").write_text("#!/usr/bin/python3\n")
         (self.root / "tine.toml").write_text(CONFIG.replace("acme/os", "o/r"))
-        self.enterContext(mock.patch.object(configure, "buck_output", return_value=str(self.root)))
-        self.enterContext(mock.patch.object(configure, "package_directory", return_value=self.root / "tine"))
-        shutil.copytree(REAL_WORKFLOWS, self.root / "tine" / configure.WORKFLOWS)
+        shutil.copytree(REAL_WORKFLOWS, self.cell / configure.WORKFLOWS)
+        self.download = mock.Mock(return_value=self.gh)
 
-    def main(self, *args: str) -> None:
-        argv = ["configure", *args]
-        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
-            configure.main()
+    def configure(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()):
+            configure.configure(self.root, self.cell, self.download, rotate=False)
 
     def test_configure(self) -> None:
         # configure runs gh on the repository from tine.toml, copies tine's workflows from the tine cell
         # and sets up the deploy key. Check the gh command, the copy and the deploy key.
-        self.main("--gh", str(self.gh))
+        self.configure()
         state = self.read_state()
         self.assertTrue(state["calls"][0].startswith("repo view o/r "))
         self.assertIn("    if: github.repository == 'o/r'\n", (self.workflows / "bump.yml").read_text())
@@ -532,25 +528,26 @@ class MainTest(FakeGhTest):
         (self.root / "tine.toml").write_text(CONFIG.replace('[github]\nrepository = "acme/os"\n', ""))
         message = 'add repository = "<owner>/<name>" to \\[github\\] in .*/project/tine.toml'
         with self.assertRaisesRegex(SystemExit, message):
-            self.main("--gh", str(self.gh))
+            self.configure()
         self.assertEqual(self.read_state()["calls"], [])
+        self.download.assert_not_called()
 
     def test_configure_needs_ssh_keygen(self) -> None:
         # configure writes the copies and creates the environment before it runs ssh-keygen. Hide
-        # ssh-keygen, and check that configure fails before it runs gh or writes a copy.
+        # ssh-keygen, and check that configure fails before it downloads gh or writes a copy.
         with mock.patch.object(configure.shutil, "which", return_value=None):
             with self.assertRaisesRegex(SystemExit, "needs ssh-keygen"):
-                self.main("--gh", str(self.gh))
-        self.assertEqual(self.read_state()["calls"], [])
+                self.configure()
+        self.download.assert_not_called()
         self.assertFalse(self.workflows.exists())
 
-    def test_an_update_runs_without_gh(self) -> None:
-        # The update from `tine bump` runs on machines without a gh login. Check that it rewrites a copy
-        # and runs no gh command.
-        self.workflows.mkdir(parents=True)
-        (self.workflows / "bump.yml").write_text(configure.GENERATED + "old\n")
-        self.main("--update")
-        self.assertIn("    if: github.repository == 'o/r'\n", (self.workflows / "bump.yml").read_text())
+    def test_configure_refuses_a_symlinked_command(self) -> None:
+        # A runner checks out no submodules, so a bin/tine that links into the tine checkout points at
+        # nothing there. Check that configure refuses such a link and runs no gh command.
+        (self.root / "bin" / "tine").unlink()
+        (self.root / "bin" / "tine").symlink_to("../tine/bin/tine")
+        with self.assertRaisesRegex(SystemExit, "run `tine init --bootstrap`"):
+            self.configure()
         self.assertEqual(self.read_state()["calls"], [])
 
 

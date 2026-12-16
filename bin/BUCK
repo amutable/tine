@@ -23,6 +23,7 @@ python.test(
     deps = [
         "//:util",
         "//box:isolation",
+        "//github:lib",
         # For the status socket the launcher and the shim have to agree on.
         "//remote_cache:lib",
     ],

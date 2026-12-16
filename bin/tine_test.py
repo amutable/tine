@@ -30,6 +30,8 @@ from pathlib import Path
 from typing import cast, override
 
 import cache_shim
+import configure
+import pull_request
 import tine
 
 TOOL_PATH = Path(__file__).parent / "tine"
@@ -603,7 +605,7 @@ class TestLocalSettings(unittest.TestCase):
         self.assertNotIn("newer", tine.project_settings(root))
 
     def test_github_section_only_in_tine_toml(self) -> None:
-        # tine//github:configure reads [github] from tine.toml only. Check that tine accepts the section
+        # `tine github` reads [github] from tine.toml only. Check that tine accepts the section
         # in tine.toml and refuses it in tine.local.toml.
         root = scratch(self)
         table = '[github.credentials]\n"https://github.com/acme/firmware" = "FIRMWARE_TOKEN"\n'
@@ -3072,6 +3074,17 @@ class TestInitBootstrap(RepositoryTestCase):
         self.assertEqual(self.pinned(), pinned)
         self.assertEqual((self.into / ".buckconfig").read_text(), buckconfig)
 
+    def test_it_writes_the_buckconfig_of_an_initialized_project(self) -> None:
+        # `tine bump` runs `init --bootstrap` with the newly pinned tine, which can render another
+        # .buckconfig. Give an initialized project its checkout and a new setting in tine.toml, and check
+        # that a second init writes the setting into .buckconfig.
+        self.init()
+        (self.into / tine.CELL).symlink_to(self.repo)
+        with (self.into / tine.CONFIG).open("a") as stream:
+            stream.write('[buckconfig.tine_test]\nkey = "value"\n')
+        self.init()
+        self.assertEqual(tine.read_project_buckconfig(self.into)["tine_test"], {"key": "value"})
+
     def test_an_initialized_project_with_the_cell_elsewhere(self) -> None:
         (self.into / tine.CONFIG).write_text('[buckconfig.cells]\nroot = "."\ntine = "third-party/tine"\n')
         (self.into / ".buckconfig").write_text("")
@@ -3166,10 +3179,10 @@ class TestRegenerateBootstrap(unittest.TestCase):
         self.assertIn(tine.BOOTSTRAP_MARKER, source.read_text())
 
     def test_a_moved_pin_rewrites_the_command_and_the_buckconfig(self) -> None:
-        # The new tine writes bin/tine and .buckconfig.
+        # The new tine rewrites the copies of the workflows, then bin/tine, then .buckconfig.
         rewritten, runs = self.regenerate(["ruff", "tine"])
         self.assertEqual(rewritten, [self.command, self.root / ".buckconfig"])
-        self.assertEqual(runs, ["init --bootstrap", "buck run tine//github:update-workflows"])
+        self.assertEqual(runs, ["github update-workflows", "init --bootstrap"])
 
     def test_a_project_that_keeps_its_configuration_in_tine(self) -> None:
         # With tine.toml in tine/, bin/tine and the pin are in tine/ and the checkout is tine/tine/.
@@ -3180,19 +3193,29 @@ class TestRegenerateBootstrap(unittest.TestCase):
         self.command = config / tine.COMMAND
         rewritten, runs = self.regenerate(["tine"])
         self.assertEqual(rewritten, [self.command, self.root / ".buckconfig"])
-        self.assertEqual(runs, ["init --bootstrap", "buck run tine//github:update-workflows"])
+        self.assertEqual(runs, ["github update-workflows", "init --bootstrap"])
 
     def test_the_workflows_that_the_update_rewrites_are_returned(self) -> None:
-        # The update-workflows run of the new tine rewrites a copy of a workflow. Check that the copy is
-        # returned for the commit, and that a workflow that stays the same is not.
+        # The `github update-workflows` run of the new tine rewrites a copy of a workflow. Check that the
+        # copy is returned for the commit, and that a workflow that stays the same is not.
         workflows = self.root / ".github" / "workflows"
         workflows.mkdir(parents=True)
         (workflows / "bump.yml").write_text("old\n")
         (workflows / "ours.yml").write_text("ours\n")
         with self.command.open("a") as stream:
-            stream.write(f'if [ "$1" = buck ]; then echo new > {workflows / "bump.yml"}; fi\n')
+            stream.write(f'if [ "$1" = github ]; then echo new > {workflows / "bump.yml"}; fi\n')
         rewritten, _ = self.regenerate(["tine"])
         self.assertEqual(rewritten, [self.command, self.root / ".buckconfig", workflows / "bump.yml"])
+
+    def test_a_failed_update_leaves_the_command_alone(self) -> None:
+        # The update of the copies fails when tine.toml names no repository. `tine bump` then restores the
+        # previous pin and needs bin/tine unchanged. Make the update fail, and check that
+        # regenerate_bootstrap() stops before `init --bootstrap`.
+        with self.command.open("a") as stream:
+            stream.write('if [ "$1" = github ]; then exit 1; fi\n')
+        with self.assertRaises(subprocess.CalledProcessError):
+            tine.regenerate_bootstrap(self.root, ["tine"])
+        self.assertEqual(self.runs.read_text().splitlines(), ["github update-workflows"])
 
     def test_other_pins_and_other_commands_are_left_alone(self) -> None:
         # Only a moved tine pin can change bin/tine and .buckconfig. A bin/tine that is no copy of
@@ -3200,6 +3223,89 @@ class TestRegenerateBootstrap(unittest.TestCase):
         self.assertEqual(self.regenerate(["ruff"]), ([], []))
         self.command.write_text(f'#!/bin/sh\necho "$*" >> {self.runs}\n')
         self.assertEqual(self.regenerate(["tine"]), ([], []))
+
+
+class TestGithubCommand(unittest.TestCase):
+    """`tine github` runs github/configure.py with the tine cell of the project."""
+
+    @override
+    def setUp(self) -> None:
+        self.root = scratch(self, "tine-test-project.")
+        (self.root / ".buckconfig").write_text("[cells]\nroot = .\ntine = tine\n")
+        self.enterContext(unittest.mock.patch.object(tine, "enter_project"))
+        self.configure = self.enterContext(unittest.mock.patch.object(configure, "configure"))
+        self.write = self.enterContext(unittest.mock.patch.object(configure, "write_project"))
+        self.gh = self.enterContext(unittest.mock.patch.object(tine, "pinned_gh", return_value=Path("/gh")))
+
+    def test_configure_runs_with_the_pinned_gh(self) -> None:
+        # `tine github configure` sets up the deploy key with the gh that tine pins. Check that configure
+        # gets the tine cell, the pinned gh and --rotate-deploy-key.
+        tine.github_command(self.root, ["configure", "--rotate-deploy-key"])
+        self.configure.assert_called_once_with(self.root, self.root / "tine", self.gh, True)
+
+    def test_update_workflows_downloads_no_gh(self) -> None:
+        # `tine bump` runs update-workflows when it moves the tine pin, and the command must not download
+        # gh there. Check that it rewrites the copies without calling pinned_gh().
+        tine.github_command(self.root, ["update-workflows"])
+        self.write.assert_called_once_with(self.root, self.root / "tine", update=True)
+        self.gh.assert_not_called()
+
+    def test_pull_request_runs_with_the_pinned_gh(self) -> None:
+        # The workflows run `tine github pull-request` with the options of pull_request.py. Check that
+        # pull_request.run() gets the options and the pinned gh.
+        options = ["--name", "bump", "--label-description", "bumps", "--command", "true"]
+        with unittest.mock.patch.object(pull_request, "run") as run:
+            tine.github_command(self.root, ["pull-request", *options])
+        args, program = run.call_args.args
+        self.assertEqual((args.name, args.label_description, args.command), ("bump", "bumps", "true"))
+        self.assertEqual(program, "/gh")
+
+    def test_pull_request_outside_github_actions(self) -> None:
+        # pull-request reads the variables that GitHub Actions sets. Run it without GITHUB_ACTIONS, and
+        # check that it fails with a message instead of a traceback.
+        options = ["--name", "bump", "--label-description", "bumps", "--command", "true"]
+        with unittest.mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""}):
+            with self.assertRaisesRegex(SystemExit, "GitHub Actions workflow"):
+                tine.github_command(self.root, ["pull-request", *options])
+
+    def test_the_cell_that_tine_toml_names(self) -> None:
+        # The next `tine buck` command writes a changed cell from tine.toml into .buckconfig, but
+        # `tine github` already runs the tine of the new cell. Name one tine cell in .buckconfig and
+        # another in tine.toml, and check that the update gets the cell from tine.toml.
+        (self.root / ".buckconfig").write_text("[cells]\nroot = .\ntine = old\n")
+        (self.root / tine.CONFIG).write_text('[buckconfig.cells]\nroot = "."\ntine = "new"\n')
+        tine.github_command(self.root, ["update-workflows"])
+        self.write.assert_called_once_with(self.root, self.root / "new", update=True)
+
+    def test_a_project_without_a_tine_cell(self) -> None:
+        # configure takes a project whose tine cell is its root for tine's own checkout, and sets up the
+        # deploy key of amutable/tine there. Give a project no tine cell, and check that `tine github`
+        # fails and doesn't run configure.
+        (self.root / ".buckconfig").write_text("[cells]\nroot = .\n")
+        with self.assertRaisesRegex(SystemExit, "has no tine cell"):
+            tine.github_command(self.root, ["configure"])
+        self.configure.assert_not_called()
+
+
+class TestPinnedGh(unittest.TestCase):
+    """`tine github` downloads the gh that tine.lock.json pins without Buck."""
+
+    def test_the_gh_of_the_host_architecture(self) -> None:
+        # The gh pin names aarch64 arm64, and its archive contains gh in bin/ below `strip_prefix`. Pin gh
+        # for arm64 in a cell, and check that pinned_gh() on an aarch64 host fetches that pin and member.
+        cell = scratch(self)
+        entry = {"artifact": "gh.tar.gz", "sha256": "a" * 64, "strip_prefix": "gh_1_linux_arm64"}
+        pins(cell, {"gh": {"repository": "cli/cli", "release": "v1", "platforms": {"arm64": entry}}})
+        uname = os.uname_result(("Linux", "host", "7.0", "#1", "aarch64"))
+        with (
+            unittest.mock.patch.object(tine, "wrapper_cell_root", return_value=cell),
+            unittest.mock.patch.object(tine.os, "uname", return_value=uname),
+            unittest.mock.patch.object(tine, "_pinned_binary", return_value=cell / "gh") as pinned,
+        ):
+            self.assertEqual(tine.pinned_gh(), cell / "gh")
+        pin, tool, architecture, _ = pinned.call_args.args
+        self.assertEqual((pin["artifact"], tool, architecture), ("gh.tar.gz", "gh", "arm64"))
+        self.assertEqual(pinned.call_args.kwargs["member"], "gh_1_linux_arm64/bin/gh")
 
 
 class TestRunBumpHook(unittest.TestCase):

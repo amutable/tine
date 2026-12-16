@@ -275,9 +275,9 @@ def project_settings(root: Path) -> dict[str, dict[str, object]]:
         extra = sorted(set(settings) - {BUCK2, BUMP, COMMANDS, BUCKCONFIG, GITHUB, cache_shim.SECTION})
         if extra:
             unknown.append(f"{path} has unknown sections: {', '.join(extra)}")
-        # A GitHub runner sees only committed files. tine//github:configure therefore reads [github] from
-        # tine.toml only, and [github] in tine.local.toml would have no effect. A hook in [bump] of
-        # tine.local.toml would not run in the bump workflow either.
+        # A GitHub runner sees only committed files. `tine github` therefore reads [github] from tine.toml
+        # only, and [github] in tine.local.toml would have no effect. A hook in [bump] of tine.local.toml
+        # would not run in the bump workflow either.
         for section in (GITHUB, BUMP):
             if section in settings and path.name != CONFIG:
                 fail(f"[{section}] in {path} belongs in {CONFIG}, which the GitHub runners read")
@@ -1210,6 +1210,7 @@ VERBS = {
     "cache-status": "report on the shim serving the shared build cache",
     "init": "write the configuration a project needs to build against a checkout of the tine cell",
     "bump": f"update the pins in the project's {PINS} to the newest upstream releases",
+    "github": "set up and run the GitHub workflows that open pull requests for bumps and catalog refreshes",
     "completion": "print the completion script for bash, fish or zsh",
 }
 HELP = ("-h", "--help", "help")
@@ -1526,6 +1527,7 @@ __TINE_VERBS__
 complete -c tine -n '__tine_verb_of completion' -f -a 'bash fish zsh'
 complete -c tine -n '__tine_verb_of init' -F
 complete -c tine -n '__tine_verb_of mount' -f -a 'add remove list'
+complete -c tine -n '__tine_verb_of github' -f -a 'configure update-workflows pull-request'
 complete -c tine -n __tine_mount_path -F
 """
 
@@ -1556,6 +1558,7 @@ _tine() {
         1) words="__TINE_VERBS__" ;;
         2) case ${COMP_WORDS[1]} in
                mount) words="add remove list" ;;
+               github) words="configure update-workflows pull-request" ;;
                completion) words="bash fish zsh" ;;
            esac ;;
     esac
@@ -1579,6 +1582,7 @@ __TINE_VERBS__
             case $line[1] in
                 buck) __tine_fix ;;
                 mount) _arguments '1: :(add remove list)' '*: :_files' ;;
+                github) _arguments '1: :(configure update-workflows pull-request)' ;;
                 completion) _values shell bash fish zsh ;;
                 init) _files ;;
             esac
@@ -1815,7 +1819,7 @@ def init_command(directory: Path, arguments: list[str]) -> None:
         action="store_true",
         help=f"pin this checkout in {PINS} and write {COMMAND}, next to the project's {CONFIG};"
         f" {COMMAND} clones the pinned commit into {CELL}/ beside it and keeps it there; in a project"
-        f" that has a .buckconfig, write only {COMMAND}, and the pin if {PINS} has none",
+        f" that has a .buckconfig, write only {COMMAND}, .buckconfig, and the pin if {PINS} has none",
     )
     parser.add_argument(
         "--subdir",
@@ -1876,6 +1880,10 @@ def init_command(directory: Path, arguments: list[str]) -> None:
         # A project that already builds against tine switches to `bin/tine`, or updates it. The
         # rest of its configuration stays as it is.
         write_bootstrap(settings.parent, source)
+        # The checkout of a fresh clone doesn't exist until bin/tine first runs. The first `tine buck`
+        # command then writes .buckconfig.
+        if (checkout / ".buckconfig").is_file():
+            refresh_project_buckconfig(directory, overrides)
         gitignore = directory / ".gitignore"
         if f"/{path}/" not in (read_lines(gitignore) if gitignore.is_file() else []):
             update_git_excludes(directory, f"/{path}/\n")
@@ -2285,16 +2293,77 @@ def regenerate_bootstrap(root: Path, moved: Container[str]) -> list[Path]:
         bootstrap = False
     if not bootstrap:
         return []
-    # The new tine can contain another `bin/bootstrap.py` and render another `.buckconfig`. The new
-    # tine therefore writes `bin/tine` and `.buckconfig`. `bin/tine` moves the checkout to the new pin
-    # before it runs anything.
-    subprocess.run([command, "init", "--bootstrap"], cwd=root, check=True)
     workflows = {path: path.read_bytes() for path in (root / ".github" / "workflows").glob("*.yml")}
-    # Every `tine buck` command rewrites `.buckconfig` first. `tine//github:update-workflows` then rewrites
-    # the copies of tine's workflows that still start with the @generated line.
-    subprocess.run([command, "buck", "run", "tine//github:update-workflows"], cwd=root, check=True)
+    # The new tine can contain other workflows and another `bin/bootstrap.py`, and render another
+    # `.buckconfig`. The new tine therefore writes the copies of its workflows, `bin/tine` and `.buckconfig`.
+    # `bin/tine` moves the checkout to the new pin before it runs anything.
+    # `tine github update-workflows` fails on a copy that needs a repository that tine.toml doesn't name.
+    # `tine bump` then restores the previous pin, and `tine bump --commit` refuses to run with uncommitted
+    # changes. The copies are therefore rewritten before `bin/tine`, and the failure leaves `bin/tine`
+    # unchanged.
+    subprocess.run([command, GITHUB, "update-workflows"], cwd=root, check=True)
+    subprocess.run([command, "init", "--bootstrap"], cwd=root, check=True)
     changed = [path for path, text in workflows.items() if path.read_bytes() != text]
     return [command, root / ".buckconfig", *changed]
+
+
+def pinned_gh() -> Path:
+    """Return the gh that this tine checkout pins, and download it the first time."""
+    # The gh pin names its platforms with the names in platform/architecture.bzl. That file calls aarch64
+    # arm64.
+    machine = os.uname().machine
+    architecture = {"aarch64": "arm64"}.get(machine, machine)
+    cell = wrapper_cell_root()
+    pin = declared_pin(cell, "gh", architecture)
+    member = f"{pin['strip_prefix']}/bin/gh"
+    binary = _pinned_binary(
+        pin, "gh", architecture, str(cell / PINS), compressed=False, fetch=True, member=member
+    )
+    return cast(Path, binary)
+
+
+def github_command(root: Path, arguments: list[str]) -> None:
+    """Set up the GitHub workflows of this project, or open the pull request of a workflow run."""
+    import argparse
+
+    import pull_request
+
+    settings = project_settings(root)
+    # enter_project() runs the tine of the project instead of this one. That tine can know verbs that this
+    # tine doesn't, so the arguments are parsed after enter_project().
+    enter_project(root, settings, [GITHUB, *arguments], refresh_config=False)
+    parser = argparse.ArgumentParser(prog="tine github", description=VERBS[GITHUB])
+    verbs = parser.add_subparsers(dest="verb", metavar="<verb>", required=True)
+    configure_parser = verbs.add_parser(
+        "configure", help="copy tine's workflows into the project and set up its deploy key"
+    )
+    configure_parser.add_argument(
+        "--rotate-deploy-key",
+        action="store_true",
+        help="replace the deploy key, even if the repository has one",
+    )
+    verbs.add_parser(
+        "update-workflows", help="rewrite the copies of tine's workflows that start with the @generated line"
+    )
+    pull_request.add_arguments(
+        verbs.add_parser("pull-request", help="make one automatic change and open the pull request for it")
+    )
+    args = parser.parse_args(arguments)
+    if args.verb == "pull-request":
+        pull_request.run(args, str(pinned_gh()))
+        return
+    # enter_project() runs the tine of the cell that tine.toml names. The next `tine buck` command writes a
+    # changed cell into .buckconfig. Until then, only the settings of tine.toml and tine.local.toml contain
+    # the cell.
+    config = read_project_buckconfig(root, buckconfig_overrides(settings, config_path(root)))
+    if (cell := cells_of(config).get(CELL)) is None:
+        fail(f"the project in {root} has no {CELL} cell")
+    import configure
+
+    if args.verb == "configure":
+        configure.configure(root, root / cell, pinned_gh, args.rotate_deploy_key)
+    else:
+        configure.write_project(root, root / cell, update=True)
 
 
 def bump_hook(root: Path, settings: dict[str, dict[str, object]]) -> str | None:
@@ -2402,6 +2471,8 @@ def main(argv: list[str]) -> None:
         cache_status_command(project_root(cwd()), rest)
     elif name == "bump":
         bump_command(project_root(cwd()), rest)
+    elif name == GITHUB:
+        github_command(project_root(cwd()), rest)
     elif name == "init":
         # Before the project root is resolved, because writing one is what this is for.
         init_command(cwd(), rest)

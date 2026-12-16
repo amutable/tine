@@ -1680,7 +1680,7 @@ another minor version. Add `--commit` to record the result as a git commit whose
 update.
 
 Buck2 is declared like the rest, and `starlark-fmt` ships from the same fork release, so one run keeps
-the two on one tag. `bin/tine` fetches Buck2 itself, Buck2 then fetches the rest.
+the two on one tag. `bin/tine` fetches Buck2 itself, and `gh` for `tine github`. Buck2 then fetches the rest.
 
 `bump` keeps `python3` on the minor version that `python-version` in `ty.toml` sets. Moving to a new minor
 version is a deliberate change to `ty.toml`.

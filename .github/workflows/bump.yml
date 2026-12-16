@@ -1,4 +1,4 @@
-# tine//github:configure copies this file into a project, and `tine bump` updates the copy when it moves
+# `tine github configure` copies this file into a project, and `tine bump` updates the copy when it moves
 # the tine pin. The copy starts with an @generated line. A project that changes its copy deletes that line,
 # and tine then leaves the copy alone.
 name: bump
@@ -21,7 +21,7 @@ jobs:
     if: github.repository == 'amutable/tine'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # `tine buck run tine//github:configure` puts the DEPLOY_KEY secret into this environment.
+    # `tine github configure` puts the DEPLOY_KEY secret into this environment.
     environment: self
     # The permissions of a job replace the permissions of the workflow. The job therefore lists every
     # permission that pull_request.py needs.
@@ -36,7 +36,7 @@ jobs:
         with: # zizmor: ignore[artipacked] pull_request.py pushes with the persisted deploy key
           ssh-key: ${{ secrets.DEPLOY_KEY }}
 
-      # tine//github:configure puts the git credentials step of a project here.
+      # `tine github configure` puts the git credentials step of a project here.
       # In a project, bin/tine clones the pinned tine on its first run.
       - name: Clone the pinned tine
         run: bin/tine help
@@ -48,6 +48,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          bin/tine buck run tine//github:pull-request -- --name bump \
+          bin/tine github pull-request --name bump \
               --label-description 'automatic version bumps' \
               --command 'bin/tine bump --all --commit'

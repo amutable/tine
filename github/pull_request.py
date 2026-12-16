@@ -18,7 +18,7 @@ what Actions sets around the run: GITHUB_REPOSITORY as the repository to work on
 GITHUB_RUN_ID to link back to it, and GITHUB_REF_NAME as the branch the pull request goes against. The
 workflow sets GH_TOKEN, which gh reads.
 
-`tine//github:pull-request` runs it with the pinned gh. git comes from the host.
+`tine github pull-request` runs it with the gh that tine pins. git comes from the host.
 """
 
 import argparse
@@ -26,6 +26,8 @@ import os
 import subprocess
 import time
 from pathlib import Path
+
+from util import fail
 
 # Actions points this at the checkout. Everything below runs there rather than wherever the caller
 # happened to leave the working directory.
@@ -49,7 +51,7 @@ def git(*args: str) -> str:
     return _output(["git", *args])
 
 
-# main() replaces this with the gh that --gh names.
+# run() sets this to the gh program that its caller passes.
 GH = "gh"
 
 
@@ -145,8 +147,8 @@ def report_failure(name: str, label: str, repository: str) -> str:
     return gh("issue", "create", "--label", label, "--title", f"{name} is failing", "--body", body)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.description = __doc__.splitlines()[0]
     parser.add_argument("--name", required=True, help="what this run is, e.g. bump")
     parser.add_argument("--label-description", required=True, help="what the label bot-<name> means")
     parser.add_argument("--command", required=True, metavar="COMMAND", help="how to make the change")
@@ -156,11 +158,14 @@ def main() -> None:
         metavar="TEXT",
         help="draft PR description if --command fails after committing (default: name its exit status)",
     )
-    parser.add_argument("--gh", required=True, help="the gh program to run")
-    args = parser.parse_args()
 
+
+def run(args: argparse.Namespace, program: str) -> None:
+    """Make the change that `args` describe, and open its pull request with the gh `program`."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        fail("pull-request runs in a GitHub Actions workflow, which sets the variables that it reads")
     global GH
-    GH = args.gh
+    GH = program
 
     repository = os.environ["GITHUB_REPOSITORY"]
     # gh reads the repository from the environment, so put it there once for every child below.
@@ -195,7 +200,3 @@ def main() -> None:
     # Whatever failed fails the run as well, after the draft is open: a job that goes green is one
     # nobody looks at. Zero when nothing did.
     raise SystemExit(status)
-
-
-if __name__ == "__main__":
-    main()
