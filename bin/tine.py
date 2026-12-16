@@ -268,11 +268,13 @@ def project_settings(root: Path) -> dict[str, dict[str, object]]:
     that section in CONFIG active.
     """
     merged: dict[str, dict[str, object]] = {}
+    unknown: list[str] = []
     config = config_path(root)
     for path in (config, config.with_name(LOCAL_SETTINGS)):
         settings = read_toml(path)
-        if extra := sorted(set(settings) - {BUCK2, BUMP, COMMANDS, BUCKCONFIG, GITHUB, cache_shim.SECTION}):
-            fail(f"{path} has unknown sections: {', '.join(extra)}")
+        extra = sorted(set(settings) - {BUCK2, BUMP, COMMANDS, BUCKCONFIG, GITHUB, cache_shim.SECTION})
+        if extra:
+            unknown.append(f"{path} has unknown sections: {', '.join(extra)}")
         # A GitHub runner sees only committed files. tine//github:configure therefore reads [github] from
         # tine.toml only, and [github] in tine.local.toml would have no effect. A hook in [bump] of
         # tine.local.toml would not run in the bump workflow either.
@@ -280,12 +282,20 @@ def project_settings(root: Path) -> dict[str, dict[str, object]]:
             if section in settings and path.name != CONFIG:
                 fail(f"[{section}] in {path} belongs in {CONFIG}, which the GitHub runners read")
         for section, table in settings.items():
+            if section in extra:
+                continue
             values = object_table(table, f"[{section}] in {path}")
             if section == cache_shim.SECTION and path.name == CONFIG:
                 if local_only := sorted(set(values) & cache_shim.LOCAL_ONLY):
                     named = ", ".join(local_only)
                     fail(f"[{section}] in {path} sets {named}, which belong in {LOCAL_SETTINGS}")
             merged[section] = merged.get(section, {}) | values
+    # A tine on PATH reads the settings before it hands over to the tine checkout that the project
+    # configures. That checkout can be newer and know more sections, so only that checkout rejects them.
+    if unknown:
+        configured = read_project_buckconfig(root, buckconfig_overrides(merged, config))
+        if configured_wrapper_entrypoint(root, configured).resolve() == COMMAND_PATH.resolve():
+            fail(unknown[0])
     return merged
 
 

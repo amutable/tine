@@ -591,6 +591,16 @@ class TestLocalSettings(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, rf"{expected} has unknown sections: invalid"):
             tine.project_settings(root)
 
+    def test_unknown_section_of_a_newer_tine(self) -> None:
+        # A tine on PATH reads tine.toml before it hands over to the tine checkout that the project
+        # configures. Check that it leaves a section that it doesn't know to that checkout, which can be
+        # newer.
+        root = scratch(self)
+        (root / "checkout" / "bin").mkdir(parents=True)
+        (root / "checkout" / tine.COMMAND).write_text("")
+        (root / tine.CONFIG).write_text('[buckconfig.cells]\ntine = "checkout"\n[newer]\nkey = 1\n')
+        self.assertNotIn("newer", tine.project_settings(root))
+
     def test_github_section_only_in_tine_toml(self) -> None:
         # tine//github:configure reads [github] from tine.toml only. Check that tine accepts the section
         # in tine.toml and refuses it in tine.local.toml.
