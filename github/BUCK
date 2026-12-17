@@ -20,13 +20,12 @@ command_alias(
 
 python.binary(
     name = "configure-driver",
-    box = "tine//distribution:tools.box",
     main = "configure.py",
     deps = ["//:util"],
 )
 
 # PUBLIC: run by a repository admin in a consuming project, and in tine to set up its deploy key. The driver
-# runs relaxed, so it uses the host's gh login.
+# runs on the host, so it uses the host's gh login and ssh-keygen.
 command_alias(
     name = "configure",
     args = [
@@ -39,14 +38,6 @@ command_alias(
     visibility = ["PUBLIC"],
 )
 
-# `--update` only rewrites the copied workflows and runs no tool from tools.box. A driver without a box keeps
-# `tine bump` from building tools.box when it moves the tine pin.
-python.binary(
-    name = "update-workflows-driver",
-    main = "configure.py",
-    deps = ["//:util"],
-)
-
 # PUBLIC: `tine bump` runs it in a consuming project after it moves the tine pin.
 command_alias(
     name = "update-workflows",
@@ -55,7 +46,7 @@ command_alias(
         "--workflows",
         "$(location //:workflows)",
     ],
-    exe = ":update-workflows-driver",
+    exe = ":configure-driver",
     visibility = ["PUBLIC"],
 )
 

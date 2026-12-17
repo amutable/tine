@@ -528,6 +528,15 @@ class MainTest(FakeGhTest):
             self.main("--gh", str(self.gh), "--workflows", os.environ["TINE_WORKFLOWS"])
         self.assertEqual(self.read_state()["calls"], [])
 
+    def test_configure_needs_ssh_keygen(self) -> None:
+        # configure writes the copies and creates the environment before it runs ssh-keygen. Hide
+        # ssh-keygen, and check that configure fails before it runs gh or writes a copy.
+        with mock.patch.object(configure.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(SystemExit, "needs ssh-keygen"):
+                self.main("--gh", str(self.gh), "--workflows", os.environ["TINE_WORKFLOWS"])
+        self.assertEqual(self.read_state()["calls"], [])
+        self.assertFalse(self.workflows.exists())
+
     def test_an_update_runs_without_gh(self) -> None:
         # The update from `tine bump` runs on machines without a gh login. Check that it rewrites a copy
         # and runs no gh command.
