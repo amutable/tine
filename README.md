@@ -189,8 +189,9 @@ repository = "systemd/systemd"
 The workflows run their jobs only in that repository. In a fork of the project, the jobs would fail, because
 a fork has no `DEPLOY_KEY` secret.
 
-Run the command once. It also sets up the deploy key that the workflows push with. The command needs a
-`gh` login with admin rights on the repository in `tine.toml`:
+Run the command once. It also sets up the deploy key that the workflows push with. The command runs the
+`gh` that tine pins and the host's `ssh-keygen`. It needs a `gh` login with admin rights on the repository in
+`tine.toml`:
 
 ```sh
 bin/tine buck run tine//github:configure

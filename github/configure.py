@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import tomllib
@@ -321,6 +322,9 @@ def main() -> None:
                 "the workflows need the repository of the project;"
                 f' add repository = "<owner>/<name>" to {where}'
             )
+        # setup_deploy_key() runs ssh-keygen after the copies are written and the environment is created.
+        if shutil.which("ssh-keygen") is None:
+            fail("setting up the deploy key needs ssh-keygen from OpenSSH on the host")
         info = repository_info(args.gh, repository, where)
     if cell != root:
         write_project(root, cell, args.workflows / WORKFLOWS, repository, credentials(cell), args.update)
