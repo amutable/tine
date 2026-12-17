@@ -163,21 +163,17 @@ def credentials_step(table: dict[str, str], indent: str) -> str:
     return "".join(f"{indent}{line}\n" for line in lines) + "\n"
 
 
-def write_project(
-    root: Path,
-    cell: Path,
-    workflows: Path,
-    repository: str | None,
-    table: dict[str, str],
-    update: bool,
-) -> None:
+def write_project(root: Path, cell: Path, workflows: Path, update: bool) -> None:
     """Copy tine's workflows from `workflows` into the project, and rewrite copies that start with GENERATED.
 
-    `cell` is the tine cell of the project. `repository` is the repository of the project. `table` is the
-    [github.credentials] table. With `update`, write no missing workflow. A project that deleted a workflow
-    does not get it back.
+    `cell` is the tine cell of the project. With `update`, write no missing workflow. A project that deleted
+    a workflow does not get it back.
     """
+    # tine's own checkout has no copies of its workflows.
+    if cell == root:
+        return
     directory = cell.parent.relative_to(root)
+    names = []
     for name in NAMES:
         path = root / WORKFLOWS / f"{name}.yml"
         if path.exists():
@@ -186,6 +182,15 @@ def write_project(
                 continue
         elif update or (name == "refresh-catalog" and not own_catalog(root, cell)):
             continue
+        names.append(name)
+    # `tine bump` runs the update when it moves the tine pin of a project that `tine init --bootstrap` set
+    # up. The update must not fail on a mistake in [github] when the project has no copy to write.
+    if not names:
+        return
+    repository = repository_name(cell)
+    table = credentials(cell)
+    for name in names:
+        path = root / WORKFLOWS / f"{name}.yml"
         if repository is None:
             fail(
                 f'{path} needs the repository of the project. Add repository = "<owner>/<name>" to [github]'
@@ -309,27 +314,25 @@ def main() -> None:
 
     root = Path(buck_output("root", "--kind", "project"))
     cell = package_directory(f"{CELL}//")
+    # The bump runs without gh and without the admin rights that a deploy key needs.
+    if args.update:
+        write_project(root, cell, args.workflows / WORKFLOWS, update=True)
+        return
     if cell == root:
         repository, where = REPOSITORY, "REPOSITORY in github/configure.py"
     else:
         check_project(root, cell)
         repository, where = repository_name(cell), f"[github] in {cell.parent / CONFIG}"
-    info = None
-    # The bump runs without gh and without the admin rights that a deploy key needs.
-    if not args.update:
-        if repository is None:
-            fail(
-                "the workflows need the repository of the project;"
-                f' add repository = "<owner>/<name>" to {where}'
-            )
-        # setup_deploy_key() runs ssh-keygen after the copies are written and the environment is created.
-        if shutil.which("ssh-keygen") is None:
-            fail("setting up the deploy key needs ssh-keygen from OpenSSH on the host")
-        info = repository_info(args.gh, repository, where)
-    if cell != root:
-        write_project(root, cell, args.workflows / WORKFLOWS, repository, credentials(cell), args.update)
-    if info is not None:
-        setup_deploy_key(args.gh, root, *info, args.rotate_deploy_key)
+    if repository is None:
+        fail(
+            f'the workflows need the repository of the project; add repository = "<owner>/<name>" to {where}'
+        )
+    # setup_deploy_key() runs ssh-keygen after the copies are written and the environment is created.
+    if shutil.which("ssh-keygen") is None:
+        fail("setting up the deploy key needs ssh-keygen from OpenSSH on the host")
+    info = repository_info(args.gh, repository, where)
+    write_project(root, cell, args.workflows / WORKFLOWS, update=False)
+    setup_deploy_key(args.gh, root, *info, args.rotate_deploy_key)
 
 
 if __name__ == "__main__":

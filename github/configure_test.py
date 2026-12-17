@@ -192,10 +192,8 @@ class ProjectTest(unittest.TestCase):
 
     def write(self, update: bool = False) -> None:
         configure.check_project(self.root, self.cell)
-        repository = configure.repository_name(self.cell)
-        table = configure.credentials(self.cell)
         with contextlib.redirect_stdout(io.StringIO()):
-            configure.write_project(self.root, self.cell, self.sources, repository, table, update)
+            configure.write_project(self.root, self.cell, self.sources, update)
 
     def step(self) -> list[str]:
         """Return the lines of the credentials step in the copy of bump.yml."""
@@ -249,12 +247,18 @@ class ProjectTest(unittest.TestCase):
             "\nif: github.repository == 'alice_acme/os'\n", (self.workflows / "bump.yml").read_text()
         )
 
-    def test_an_update_without_copies_needs_no_repository(self) -> None:
-        # A project without copies of tine's workflows doesn't need the repository. Check that the
-        # update from `tine bump` writes nothing and succeeds without the key.
-        (self.root / "tine.toml").write_text(CONFIG.replace('[github]\nrepository = "acme/os"\n', ""))
+    def test_an_update_without_copies_ignores_github_settings(self) -> None:
+        # `tine bump` runs the update when it moves the tine pin, also in a project without copies. Give
+        # a project without copies an unknown key in [github] and a bad credentials URL, and check that the
+        # update succeeds and writes nothing. A project with a copy still fails on the same settings.
+        (self.root / "tine.toml").write_text('[github]\nrepo = "acme/os"\n')
+        self.add_credentials({"http://github.com/acme/firmware": "FIRMWARE_TOKEN"})
         self.write(update=True)
         self.assertFalse(self.workflows.exists())
+        self.workflows.mkdir(parents=True)
+        (self.workflows / "bump.yml").write_text(configure.GENERATED + "old\n")
+        with self.assertRaisesRegex(SystemExit, "has unsupported keys: repo"):
+            self.write(update=True)
 
     def test_copies_of_the_real_workflows(self) -> None:
         # Copy tine's real workflows from the output of tine//:workflows into a project. Check that each
