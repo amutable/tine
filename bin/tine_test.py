@@ -1520,7 +1520,7 @@ class TestNamespaces(MountTestCase):
                 second_mounts = tine.declared_mounts(self.root)
                 table = tine.create_mount_namespace(self.root, second_mounts)
                 with unittest.mock.patch.dict(os.environ, {tine.TINE_MOUNTS_ENV: table}):
-                    _, prepared = tine.prepare_buck(self.root, {}, ["buck", "build"])
+                    _, prepared = tine.enter_project(self.root, {}, ["buck", "build"])
                 self.assertEqual(prepared, sorted(second_mounts))
                 self.assertEqual((self.root / "sub" / "witness").read_text(), "replacement")
                 return table
@@ -1529,7 +1529,7 @@ class TestNamespaces(MountTestCase):
             # Resume A only after B has prepared its replacement, at the point where a shared
             # carrier used to make A advertise B's mounts while retaining A's checkout.
             with unittest.mock.patch.dict(os.environ, {tine.TINE_MOUNTS_ENV: first_table}):
-                _, prepared = tine.prepare_buck(self.root, {}, ["buck", "build"])
+                _, prepared = tine.enter_project(self.root, {}, ["buck", "build"])
             self.assertEqual(prepared, sorted(mounts))
             self.assertEqual((self.root / "sub" / "witness").read_text(), "the mounted directory's")
             return "separate"
@@ -1549,7 +1549,7 @@ class TestNamespaces(MountTestCase):
                 unittest.mock.patch.dict(os.environ, {tine.TINE_MOUNTS_ENV: table}),
                 unittest.mock.patch.object(tine, "COMMAND_PATH", self.root / cell / tine.COMMAND),
             ):
-                config, targets = tine.prepare_buck(
+                config, targets = tine.enter_project(
                     self.root, tine.project_settings(self.root), ["buck", "build"]
                 )
             self.assertEqual(targets, ["sub"])
@@ -1577,14 +1577,14 @@ class TestNamespaces(MountTestCase):
                 unittest.mock.patch.object(os, "execve", side_effect=SystemExit("handover")) as handover,
                 self.assertRaisesRegex(SystemExit, "handover"),
             ):
-                tine.prepare_buck(self.root, tine.project_settings(self.root), ["buck", "build"])
+                tine.enter_project(self.root, tine.project_settings(self.root), ["buck", "build"])
             selected, _, environment = handover.call_args.args
             self.assertEqual(selected, self.root / "sub" / tine.COMMAND)
             with (
                 unittest.mock.patch.dict(os.environ, environment),
                 unittest.mock.patch.object(tine, "COMMAND_PATH", selected),
             ):
-                config, targets = tine.prepare_buck(
+                config, targets = tine.enter_project(
                     self.root, tine.project_settings(self.root), ["buck", "build"]
                 )
             self.assertEqual(targets, ["sub"])
@@ -1609,7 +1609,7 @@ class TestNamespaces(MountTestCase):
             self.source.rename(retired)
             replacement.rename(self.source)
             with unittest.mock.patch.dict(os.environ, {tine.TINE_MOUNTS_ENV: table}):
-                config, targets = tine.prepare_buck(self.root, {}, ["buck", "build"])
+                config, targets = tine.enter_project(self.root, {}, ["buck", "build"])
                 ignores = tine.collect_project_ignores(
                     self.root, config, targets, tine.namespace_gitdirs(self.root)
                 )
@@ -1643,7 +1643,7 @@ class TestNamespaces(MountTestCase):
             replacement.rename(self.source)
             declare(self.root, {})
             with unittest.mock.patch.dict(os.environ, {tine.TINE_MOUNTS_ENV: table}):
-                _, targets = tine.prepare_buck(self.root, {}, ["buck", "build"])
+                _, targets = tine.enter_project(self.root, {}, ["buck", "build"])
                 ignores = tine.collect_project_ignores(
                     self.root, {"cells": {"root": "."}}, targets, tine.namespace_gitdirs(self.root)
                 )
@@ -1802,11 +1802,11 @@ class TestReexecConfiguredWrapper(MountTestCase):
         return tine.encode_mount_table(["sub"], {})
 
     def prepare(self) -> None:
-        tine.prepare_buck(self.root, {}, ["buck", "build"])
+        tine.enter_project(self.root, {}, ["buck", "build"])
 
     def test_no_mounts_need_no_namespace(self) -> None:
         with self.running() as execve:
-            _, mounts = tine.prepare_buck(self.root, {}, ["buck", "build"])
+            _, mounts = tine.enter_project(self.root, {}, ["buck", "build"])
         self.assertEqual(mounts, [])
         self.assertEqual((self.made, execve), ([], []))
 
@@ -1838,7 +1838,7 @@ class TestReexecConfiguredWrapper(MountTestCase):
             unittest.mock.patch.object(os, "execve", side_effect=SystemExit("handover")) as execve,
             self.assertRaisesRegex(SystemExit, "handover"),
         ):
-            tine.prepare_buck(self.root, tine.project_settings(self.root), ["buck", "build"])
+            tine.enter_project(self.root, tine.project_settings(self.root), ["buck", "build"])
         self.assertEqual(execve.call_args.args[0], command)
 
     def test_same_wrapper_and_its_symlinks_need_no_handover(self) -> None:
@@ -1848,7 +1848,7 @@ class TestReexecConfiguredWrapper(MountTestCase):
             with self.subTest(cell=cell):
                 (self.root / ".buckconfig").write_text(f"[cells]\nroot = .\ntine = {cell}\n")
                 with unittest.mock.patch.object(tine, "COMMAND_PATH", command), self.running() as execve:
-                    tine.prepare_buck(self.root, {}, ["buck", "build"], refresh_config=False)
+                    tine.enter_project(self.root, {}, ["buck", "build"], refresh_config=False)
                 self.assertEqual((self.made, execve), ([], []))
 
     def test_mounted_invocations_still_select_the_wrapper(self) -> None:
@@ -1898,7 +1898,7 @@ class TestReexecConfiguredWrapper(MountTestCase):
             unittest.mock.patch.object(tine, "COMMAND_PATH", command),
             self.running() as handover,
         ):
-            tine.prepare_buck(self.root, {}, ["buck", "build"], refresh_config=False)
+            tine.enter_project(self.root, {}, ["buck", "build"], refresh_config=False)
         self.assertEqual(handover, [])
         self.assertEqual(len(self.made), 1)
 
@@ -2690,7 +2690,7 @@ class TestRefreshProjectBuckconfig(unittest.TestCase):
             unittest.mock.patch.object(tine, "namespace_mount_targets", return_value=["vendor/tine"]),
             unittest.mock.patch.object(os, "execve") as handover,
         ):
-            tine.prepare_buck(self.root, tine.project_settings(self.root), ["buck", "build"])
+            tine.enter_project(self.root, tine.project_settings(self.root), ["buck", "build"])
         handover.assert_not_called()
         self.assertEqual(self.config()["buck2"], {"materializations": "deferred"})
 
@@ -2704,7 +2704,7 @@ class TestRefreshProjectBuckconfig(unittest.TestCase):
             ),
             self.assertRaisesRegex(SystemExit, "handed over"),
         ):
-            tine.prepare_buck(self.root, tine.project_settings(self.root), ["buck", "build"])
+            tine.enter_project(self.root, tine.project_settings(self.root), ["buck", "build"])
         self.assertEqual(self.path.read_bytes(), before)
 
     def test_standalone_config_is_not_rewritten(self) -> None:
@@ -3810,7 +3810,7 @@ class TestMain(unittest.TestCase):
             (root / "ty.toml").touch()
             with (
                 unittest.mock.patch.object(tine, "project_root", return_value=root),
-                unittest.mock.patch.object(tine, "prepare_buck") as prepare,
+                unittest.mock.patch.object(tine, "enter_project") as prepare,
                 unittest.mock.patch("bump.main") as main,
             ):
                 (root / "pyproject.toml").touch()
@@ -3843,7 +3843,7 @@ class TestMain(unittest.TestCase):
         moved = {"tine": ("a" * 40, "b" * 40)}
         with (
             unittest.mock.patch.object(tine, "project_root", return_value=root),
-            unittest.mock.patch.object(tine, "prepare_buck"),
+            unittest.mock.patch.object(tine, "enter_project"),
             unittest.mock.patch.object(
                 tine, "regenerate_bootstrap", return_value=[root / "a"]
             ) as regenerate,

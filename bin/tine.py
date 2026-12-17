@@ -2074,7 +2074,7 @@ def collect_project_ignores(
     return list(dict.fromkeys(patterns))
 
 
-def prepare_buck(
+def enter_project(
     root: Path, settings: dict[str, dict[str, object]], argv: list[str], *, refresh_config: bool = True
 ) -> tuple[dict[str, dict[str, str]], list[str]]:
     """Select mounts and the wrapper before refreshing defaults from its checkout."""
@@ -2094,7 +2094,7 @@ def before_shim(root: Path, settings: dict[str, dict[str, object]], isolation: s
     The generated block is written without the cache address; the Buck command after the shim
     serves writes it back.
     """
-    # The shim builds before prepare_buck() refreshes the defaults, and a tine checkout that changed
+    # The shim builds before enter_project() refreshes the defaults, and a tine checkout that changed
     # them, such as by adding a cell its own targets name, cannot build it with the old ones.
     refresh_project_buckconfig(root, buckconfig_overrides(settings, config_path(root)))
     config = read_project_buckconfig(root)
@@ -2200,7 +2200,7 @@ def buck_command(argv: list[str]) -> None:
     else:
         cache_shim.unexport()
     # A completing shell must neither download nor rewrite shared configuration on a keypress.
-    config, mounts = prepare_buck(
+    config, mounts = enter_project(
         root, settings, ["buck", *argv], refresh_config=command.subcommand != "complete"
     )
     # Hand over first so wrapper_cell_root() reads the configured checkout's pin.
@@ -2249,7 +2249,7 @@ def completion_command(arguments: list[str]) -> None:
         fail(f"{reason}; the script comes out of the Buck2 a project pins")
     ensure_home(root)
     settings = project_settings(root)
-    prepare_buck(root, settings, ["completion", *arguments], refresh_config=False)
+    enter_project(root, settings, ["completion", *arguments], refresh_config=False)
     configured = validate_commands(settings.get(COMMANDS, {}), str(config_path(root)))
     ensure_buck2_binary(settings, wrapper_cell_root())
     print(
@@ -2349,7 +2349,7 @@ def bump_command(root: Path, arguments: list[str]) -> None:
     """Update the pins in this project's tine.lock.json."""
     # The pin format can differ between tine checkouts, so the bin/tine of the project's tine cell runs bump.
     settings = project_settings(root)
-    prepare_buck(root, settings, ["bump", *arguments], refresh_config=False)
+    enter_project(root, settings, ["bump", *arguments], refresh_config=False)
     hook = bump_hook(root, settings)
     import bump
 
