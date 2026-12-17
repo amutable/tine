@@ -787,7 +787,23 @@ def _unzstd(archive: Path, binary: Path) -> None:
         fail(f"zstd could not unpack {archive}")
 
 
-def _download_binary(url: str, sha256: str, binary: Path, *, compressed: bool) -> Path:
+def _extract_member(archive: Path, member: str, binary: Path) -> None:
+    import shutil
+    import tarfile
+
+    try:
+        with tarfile.open(archive) as tar:
+            if (source := tar.extractfile(member)) is None:
+                fail(f"{member} in the pinned artifact is not a file")
+            with source, binary.open("wb") as out:
+                shutil.copyfileobj(source, out)
+    except (KeyError, tarfile.TarError) as error:
+        fail(f"the pinned artifact contains no {member}: {error}")
+
+
+def _download_binary(
+    url: str, sha256: str, binary: Path, *, compressed: bool, member: str | None = None
+) -> Path:
     import hashlib
     import tempfile
     import urllib.request
@@ -808,7 +824,9 @@ def _download_binary(url: str, sha256: str, binary: Path, *, compressed: bool) -
             if digest.hexdigest() != sha256:
                 fail(f"{url} has SHA-256 {digest.hexdigest()}, not the pinned {sha256}")
             unpacked = Path(directory) / binary.name
-            if compressed:
+            if member is not None:
+                _extract_member(fetched, member, unpacked)
+            elif compressed:
                 _decompress_zstd(fetched, unpacked)
             else:
                 fetched.replace(unpacked)
@@ -841,6 +859,7 @@ def declared_pin(cell: Path, tool: str, platform: str) -> dict[str, str]:
             "release": spec["release"],
             "artifact": entry["artifact"],
             "sha256": entry["sha256"],
+            "strip_prefix": entry.get("strip_prefix", ""),
         }
     except OSError as error:
         fail(f"cannot read {path}: {error}")
@@ -892,12 +911,19 @@ def buck2_pin_overrides(config: Mapping[str, object], platform: str) -> dict[str
 
 
 def _pinned_binary(
-    pin: Mapping[str, str], tool: str, platform: str, source: str, *, compressed: bool, fetch: bool
+    pin: Mapping[str, str],
+    tool: str,
+    platform: str,
+    source: str,
+    *,
+    compressed: bool,
+    fetch: bool,
+    member: str | None = None,
 ) -> Path | None:
     """A pinned binary, fetched and verified the first time it is asked for.
 
     Cached by its own hash, so a bumped pin lands beside the old one and going back finds it there.
-    Without `fetch`, None.
+    Without `fetch`, None. With `member`, the artifact is a tar archive and the binary is that member.
     """
     repository = pin.get("repository")
     release = pin.get("release")
@@ -914,7 +940,7 @@ def _pinned_binary(
     if not fetch:
         return None
     url = f"https://github.com/{repository}/releases/download/{release}/{artifact}"
-    return _download_binary(url, sha256, binary, compressed=compressed)
+    return _download_binary(url, sha256, binary, compressed=compressed, member=member)
 
 
 def ensure_buck2_binary(config: Mapping[str, object], cell: Path, *, fetch: bool = True) -> bool:

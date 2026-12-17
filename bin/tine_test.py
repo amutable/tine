@@ -21,6 +21,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
 import unittest
@@ -2086,6 +2087,28 @@ class TestDownload(unittest.TestCase):
             fetched = tine._download_binary(path.as_uri(), digest, binary, compressed=False)
         self.assertEqual(fetched.read_bytes(), b"binary")
         self.assertTrue(os.access(fetched, os.X_OK))
+
+    def test_a_member_of_a_tar_archive(self) -> None:
+        # The gh pin is a tar archive that contains the binary under a directory prefix. Pack a binary
+        # that way, and check that the download unpacks that member and makes it executable.
+        content = scratch(self) / "gh"
+        content.write_bytes(b"binary")
+        path = scratch(self) / "gh.tar.gz"
+        with tarfile.open(path, "w:gz") as archive:
+            archive.add(content, "gh_1_linux_amd64/bin/gh")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        binary = scratch(self) / "cache" / "gh"
+        with contextlib.redirect_stderr(io.StringIO()):
+            fetched = tine._download_binary(
+                path.as_uri(), digest, binary, compressed=False, member="gh_1_linux_amd64/bin/gh"
+            )
+        self.assertEqual(fetched.read_bytes(), b"binary")
+        self.assertTrue(os.access(fetched, os.X_OK))
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(SystemExit, "contains no other/bin/gh"):
+                tine._download_binary(
+                    path.as_uri(), digest, scratch(self) / "gh", compressed=False, member="other/bin/gh"
+                )
 
     def test_a_download_that_does_not(self) -> None:
         into = scratch(self) / "cache" / ("a" * 64)
