@@ -192,8 +192,8 @@ The workflows run their jobs only in that repository. In a fork of the project, 
 a fork has no `DEPLOY_KEY` secret.
 
 Run the command once. It also sets up the deploy key that the workflows push with. The command runs the
-`gh` that tine pins and the host's `ssh-keygen`. It needs a `gh` login with admin rights on the repository in
-`tine.toml`:
+`gh` that tine pins and the host's `ssh-keygen`. Without a `gh` login, it runs `gh auth login` first, which
+sets `gh` to use SSH for git. The login needs admin rights on the repository in `tine.toml`:
 
 ```sh
 bin/tine github configure

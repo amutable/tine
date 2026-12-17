@@ -116,6 +116,21 @@ def repository_info(gh: str, repository: str, where: str) -> tuple[str, str, str
     return name, str(info["defaultBranchRef"]["name"]), str(info["viewerPermission"])
 
 
+def login(gh: str) -> None:
+    """Run `gh auth login` unless the active account of gh on github.com works."""
+    status = [gh, "auth", "status", "--active", "--hostname", "github.com"]
+    if subprocess.run(status, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        return
+    # Without a terminal, `gh auth login` waits for the device code to be entered until the code expires.
+    if not sys.stdin.isatty():
+        fail("gh has no login for github.com; set GH_TOKEN, or run `tine github configure` in a terminal")
+    # With HTTPS, gh offers to write itself into ~/.gitconfig as the credential helper of github.com, under
+    # the path of the pinned gh in tine's cache. SSH skips that question, and --skip-ssh-key skips the
+    # upload of an SSH key. gh then also uses SSH for the git commands that it runs itself.
+    command = [gh, "auth", "login", "--hostname", "github.com", "--git-protocol", "ssh", "--skip-ssh-key"]
+    subprocess.run(command, check=True)
+
+
 def credentials(cell: Path) -> dict[str, str]:
     """Return the name of the secret for each URL in the [github.credentials] table of tine.toml."""
     table = github_settings(cell).get("credentials", {})
@@ -307,6 +322,7 @@ def configure(root: Path, cell: Path, gh: Callable[[], Path], rotate: bool) -> N
     if shutil.which("ssh-keygen") is None:
         fail("setting up the deploy key needs ssh-keygen from OpenSSH on the host")
     program = str(gh())
+    login(program)
     info = repository_info(program, repository, where)
     write_project(root, cell, update=False)
     setup_deploy_key(program, root, *info, rotate)
