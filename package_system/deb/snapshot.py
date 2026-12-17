@@ -3,14 +3,14 @@
 # SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
 # SPDX-License-Identifier: MPL-2.0
 
-"""Pin the Packages index of a Debian repository and the packages that the index describes.
+"""Pin the Packages index of a Debian repository, and list the packages that the index describes.
 
 A Debian archive has a chain of checksums. The `Release` of a suite lists the checksum of every
 index, and each index lists the checksum of every package. The snapshot follows the chain once, at
-refresh time. It pins the one index that a solve reads, and it writes an inventory of the packages.
-Both pinned files keep the path that the mirror serves them under. `verify.py` checks the signed
-`Release` against these paths: the suite must match the directory, and the `Release` must list the
-index at its path.
+refresh time, and pins the one index that a solve reads. A build reads the inventory of the packages
+from that index. Both pinned files keep the path that the mirror serves them under. `verify.py`
+checks the signed `Release` against these paths: the suite must match the directory, and the
+`Release` must list the index at its path.
 
 The snapshot pins the signed `InRelease` next to the index but does not verify the signature.
 Verification needs sqv, and the host only provides a pinned Buck and a pinned Python. So the
@@ -19,8 +19,6 @@ the chain again from the pinned `InRelease`, and fails if that does not list the
 """
 
 import io
-import tempfile
-from collections.abc import Mapping
 from pathlib import Path
 
 import deb822
@@ -123,8 +121,14 @@ def _repository_base(rid: str, baseurl: str, suite: str) -> tuple[str, str]:
         return (f"{baseurl}/{deb822.SUITES}/{suite}", suite)
 
 
-def snapshot_repository(spec: Spec) -> Mapping[str, object]:
-    """Pin the index of one component of a suite and the packages that the index describes."""
+def pinned_inventory(spec: Spec, repository: Path) -> dict[str, PackageEntry]:
+    """Return the packages that the pinned index of a materialized repository describes."""
+    rid = spec["id"]
+    return inventory(rid, deb822.package_index(repository, rid))
+
+
+def snapshot_repository(spec: Spec) -> RepositoryMetadata:
+    """Pin the index of one component of a suite."""
     rid, component, arch = spec["id"], spec["component"], spec["arch"]
     base, suite = _repository_base(rid, spec["baseurl"].rstrip("/"), spec["suite"])
     signed, stanza = read_release(rid, base, suite)
@@ -133,19 +137,11 @@ def snapshot_repository(spec: Spec) -> Mapping[str, object]:
         _indexed_together(rid, stanza, _offered(rid, stanza, "Architectures", arch))
         _offered(rid, stanza, "Components", component)
     stream = package_index(rid, stanza, base, suite, component, arch)
-
-    with tempfile.TemporaryDirectory() as scratch:
-        index = Path(scratch) / Path(stream["out"]).name
-        with index.open("wb") as raw:
-            snapshotter.download(
-                rid, "Packages", stream["url"], raw, size=stream["size"], sha256=stream["sha256"]
-            )
-        packages = inventory(rid, index)
-    return {"metadata": RepositoryMetadata(files=[signed, stream], inline={}), "packages": packages}
+    return RepositoryMetadata(files=[signed, stream], inline={})
 
 
 def main(argv: list[str] | None = None) -> None:
-    snapshotter.run("snapshot", Spec, snapshot_repository, argv)
+    snapshotter.run("snapshot", Spec, snapshot_repository, pinned_inventory, argv)
 
 
 if __name__ == "__main__":

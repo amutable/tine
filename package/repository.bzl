@@ -76,7 +76,7 @@ def _retained_transports(id: str, box_locks: list[ArtifactValue]) -> dict[str, d
                 retained[checksum] = package
     return retained
 
-def pool_transports(id: str, baseurl: str, snapshot: ArtifactValue, box_locks: list[ArtifactValue]) -> dict[str, dict]:
+def pool_transports(id: str, baseurl: str, inventory: ArtifactValue, box_locks: list[ArtifactValue]) -> dict[str, dict]:
     """Where every package this repository owns can be fetched from, keyed by checksum.
 
     The pool is the union of what the repository advertises now and what committed box locks
@@ -86,10 +86,10 @@ def pool_transports(id: str, baseurl: str, snapshot: ArtifactValue, box_locks: l
     between the two is skew this cannot paper over.
     """
     packages = _retained_transports(id, box_locks)
-    for checksum, package in snapshot_data(snapshot, id).get("packages", {}).items():
+    for checksum, package in inventory.read_json().items():
         retained = packages.get(checksum)
         if retained != None and retained["size"] != package["size"]:
-            fail("repository '{}': package {} has conflicting snapshot and lock sizes".format(id, checksum))
+            fail("repository '{}': package {} has conflicting inventory and lock sizes".format(id, checksum))
         packages[checksum] = {
             "size": package["size"],
             "url": baseurl.rstrip("/") + "/" + package["location"],
@@ -100,7 +100,7 @@ def _retained_metadata(id: str, box_locks: list[ArtifactValue], current: list, p
     """The metadata generations committed box locks still need from this repository.
 
     A lock records the metadata that vouched for its packages. A generation is materialized only
-    while one of those packages is absent from the current snapshot: until then the current
+    while one of those packages is absent from the current inventory: until then the current
     metadata vouches for all of them, and afterwards the retained transport alone would fetch a
     package nothing can verify.
     """
@@ -129,30 +129,59 @@ def _download(actions: AnalysisActions, arch: str, path: str, file: dict) -> Art
     actions.download_file(out, file["url"], sha256 = file["sha256"], size_bytes = int(file["size"]))
     return out
 
-def _materialize_metadata_impl(
+_PinnedMetadataInfo = provider(
+    doc = "The pinned metadata of a repository: its snapshot's file records, and every file keyed by its path in the materialized repository.",
+    fields = {
+        "files": provider_field(list),
+        "tree": provider_field(dict[str, Artifact]),
+    },
+)
+
+def _materialize_pinned_impl(
     actions: AnalysisActions,
     arch: str,
+    current: OutputArtifact,
     id: str,
-    repo: OutputArtifact,
     snapshot: ArtifactValue,
-    box_locks: list[ArtifactValue],
-    pinned_at: str | None,
-    vouches: bool,
 ) -> list[Provider]:
-    data = snapshot_data(snapshot, id)
-    metadata = data.get("metadata")
+    metadata = snapshot_data(snapshot, id).get("metadata")
     if not metadata:
         fail("repository '{}' is not locked yet (snapshot missing or empty); run refresh-catalog".format(id))
 
     tree = {path: actions.write(path, content) for path, content in metadata["inline"].items()}
     for file in metadata["files"]:
         tree[file["out"]] = _download(actions, arch, file["out"], file)
-    if vouches:
+    actions.symlinked_dir(current, tree)
+    return [_PinnedMetadataInfo(files = metadata["files"], tree = tree)]
+
+_materialize_pinned = dynamic_actions(
+    impl = _materialize_pinned_impl,
+    attrs = {
+        "arch": dynattrs.value(str),
+        "current": dynattrs.output(),
+        "id": dynattrs.value(str),
+        "snapshot": dynattrs.artifact_value(),
+    },
+)
+
+def _materialize_metadata_impl(
+    actions: AnalysisActions,
+    arch: str,
+    box_locks: list[ArtifactValue],
+    id: str,
+    inventory: ArtifactValue | None,
+    pinned: ResolvedDynamicValue,
+    pinned_at: str | None,
+    repo: OutputArtifact,
+) -> list[Provider]:
+    metadata = pinned.providers[_PinnedMetadataInfo]
+    tree = dict(metadata.tree)
+    if inventory != None:
         # A resolve records the manifest in the lock it writes, so what vouched for a package
         # is retained with its transport, and a lock's packages stay verifiable after the pin moves.
-        manifest = {"files": metadata["files"], "pinned_at": pinned_at}
+        manifest = {"files": metadata.files, "pinned_at": pinned_at}
         tree[METADATA_MANIFEST] = actions.write_json(METADATA_MANIFEST, manifest)
-        for index, generation in enumerate(_retained_metadata(id, box_locks, metadata["files"], data.get("packages", {}))):
+        for index, generation in enumerate(_retained_metadata(id, box_locks, metadata.files, inventory.read_json())):
             directory = "{}/{}".format(RETAINED_DIRECTORY, index)
             for file in generation["files"]:
                 tree[directory + "/" + file["out"]] = _download(actions, arch, directory + "/" + file["out"], file)
@@ -168,10 +197,10 @@ _materialize_metadata = dynamic_actions(
         "arch": dynattrs.value(str),
         "box_locks": dynattrs.list(dynattrs.artifact_value()),
         "id": dynattrs.value(str),
+        "inventory": dynattrs.option(dynattrs.artifact_value()),
+        "pinned": dynattrs.dynamic_value(),
         "pinned_at": dynattrs.value(str | None),
         "repo": dynattrs.output(),
-        "snapshot": dynattrs.artifact_value(),
-        "vouches": dynattrs.value(bool),
     },
 )
 
@@ -181,11 +210,11 @@ def _materialize_package_pool_impl(
     baseurl: str,
     box_locks: list[ArtifactValue],
     id: str,
-    snapshot: ArtifactValue,
+    inventory: ArtifactValue,
     suffix: str,
 ) -> list[Provider]:
     pool = {}
-    for checksum, package in pool_transports(id, baseurl, snapshot, box_locks).items():
+    for checksum, package in pool_transports(id, baseurl, inventory, box_locks).items():
         url = package["url"]
         artifact = _download(actions, arch, "packages/" + checksum + suffix, {"sha256": checksum, "size": package["size"], "url": url})
         pool[checksum] = PackageArtifactInfo(artifact = artifact, name = url.rsplit("/", 1)[-1])
@@ -198,7 +227,7 @@ _materialize_package_pool = dynamic_actions(
         "baseurl": dynattrs.value(str),
         "box_locks": dynattrs.list(dynattrs.artifact_value()),
         "id": dynattrs.value(str),
-        "snapshot": dynattrs.artifact_value(),
+        "inventory": dynattrs.artifact_value(),
         "suffix": dynattrs.value(str),
     },
 )
@@ -216,35 +245,58 @@ def _signing_keys(ctx: AnalysisContext) -> dict[str, Artifact | None]:
     return {fingerprint: files.get(fingerprint) for fingerprint in ctx.attrs.signing_keys}
 
 def _remote_repository_impl(ctx: AnalysisContext) -> list[Provider]:
+    system = ctx.attrs.package_system[PackageSystemInfo]
     repo = ctx.actions.declare_output("repo", dir = True)
+    current = ctx.actions.declare_output("current", dir = True)
     snapshot = ctx.attrs.snapshot
     if snapshot == None:
         snapshot = ctx.actions.write("empty-snapshot.json", "{}")
+    # The pinned metadata is materialized by its own action. The inventory then doesn't change when a box
+    # lock retains another generation, and the action that writes `repo` can read the inventory.
+    pinned = ctx.actions.dynamic_output_new(
+        _materialize_pinned(
+            arch = ctx.attrs._arch,
+            current = current.as_output(),
+            id = ctx.label.name,
+            snapshot = snapshot,
+        )
+    )
+    # An architecture the mirror does not serve never gets here: the `snapshot` and `box_locks` selects
+    # have no branch for it, and Buck fails configuring the target.
+    baseurl = expand_baseurl(ctx.attrs.baseurl, ctx.attrs._arch, system)
+    snapshot_specs = _snapshot_specs(ctx, ctx.attrs.architectures, ctx.attrs.baseurl, system, ctx.attrs.snapshot_spec)
+
+    if ctx.attrs.snapshot == None:
+        # A repository that was never refreshed has an empty pool, so a box that installs nothing from it
+        # still builds from its lock.
+        inventory = ctx.actions.write_json("inventory.json", {})
+    else:
+        inventory = ctx.actions.declare_output("inventory.json")
+        ctx.actions.run(
+            cmd_args(system.snapshot[RunInfo], "--spec", snapshot_specs[ctx.attrs._arch], "--repository", current, "--out", inventory.as_output()),
+            category = "repository_inventory",
+        )
     ctx.actions.dynamic_output_new(
         _materialize_metadata(
             arch = ctx.attrs._arch,
             box_locks = ctx.attrs.box_locks,
             id = ctx.label.name,
+            # Only a repository whose metadata vouches for its packages retains generations.
+            inventory = inventory if system.metadata_vouches else None,
+            pinned = pinned,
             pinned_at = ctx.attrs.pinned_at,
             repo = repo.as_output(),
-            snapshot = snapshot,
-            vouches = ctx.attrs.package_system[PackageSystemInfo].metadata_vouches,
         )
     )
-    # An architecture the mirror does not serve never gets here: the `snapshot` and `box_locks` selects
-    # have no branch for it, and Buck fails configuring the target.
-    baseurl = expand_baseurl(ctx.attrs.baseurl, ctx.attrs._arch, ctx.attrs.package_system[PackageSystemInfo])
 
     return remote_repository_base(
-        ctx,
         arch = ctx.attrs._arch,
-        architectures = ctx.attrs.architectures,
         baseurl = ctx.attrs.baseurl,
         package_system = ctx.attrs.package_system,
         pinned_at = ctx.attrs.pinned_at,
         repo_dir = repo,
         signing_keys = _signing_keys(ctx),
-        snapshot_spec = ctx.attrs.snapshot_spec,
+        snapshot_specs = snapshot_specs,
     ) + [
         PackagePoolInfo(
             value = _declare_package_pool(
@@ -252,8 +304,8 @@ def _remote_repository_impl(ctx: AnalysisContext) -> list[Provider]:
                 arch = ctx.attrs._arch,
                 baseurl = baseurl,
                 box_locks = ctx.attrs.box_locks,
+                inventory = inventory,
                 package_system = ctx.attrs.package_system,
-                snapshot = snapshot,
             ),
         ),
     ]
@@ -264,8 +316,8 @@ def _declare_package_pool(
     arch: str,
     baseurl: str,
     box_locks: list[Artifact],
+    inventory: Artifact,
     package_system: Dependency,
-    snapshot: Artifact,
 ) -> DynamicValue:
     """Declare the authoritative pool of packages this repository owns.
 
@@ -279,7 +331,7 @@ def _declare_package_pool(
             baseurl = baseurl,
             box_locks = box_locks,
             id = ctx.label.name,
-            snapshot = snapshot,
+            inventory = inventory,
             suffix = package_system[PackageSystemInfo].package_suffix,
         )
     )
@@ -573,45 +625,54 @@ def expand_baseurl(baseurl: str, arch: str, system: PackageSystemInfo) -> str:
     """The mirror URL serving `arch`, replacing BASEARCH with the package system's name."""
     return baseurl.replace(BASEARCH, arch_spelling(arch, system))
 
-def remote_repository_base(
+def _snapshot_specs(
     ctx: AnalysisContext,
-    *,
-    arch: str,
     architectures: list[str],
     baseurl: str,
-    package_system: Dependency,
-    repo_dir: Artifact,
-    signing_keys: dict[str, Artifact | None],
-    snapshot_spec: dict[str, typing.Any] = {},
-    pinned_at: str | None = None,
-) -> list[Provider]:
-    """Register the package-system-neutral interface to a remote repository.
+    system: PackageSystemInfo,
+    snapshot_spec: dict[str, typing.Any],
+) -> dict[str, Artifact]:
+    """Write the snapshot spec of every architecture the mirror serves.
 
     `snapshot_spec` carries whatever else one package system's snapshot driver needs to name
-    its metadata; the identity and base URL every repository has are supplied here. The manifest
-    of every served architecture is offered as `[manifest.<architecture>]`, so refresh-catalog reads
-    each one's expanded URL from the one place that expands it.
+    its metadata; the identity and base URL every repository has are supplied here.
     """
-    rid = ctx.label.name
-    system = package_system[PackageSystemInfo]
     reserved = [key for key in snapshot_spec if key in ("arch", "baseurl", "id")]
     if reserved:
-        fail("remote_repository_base: {} are supplied by the neutral spec".format(reserved))
+        fail("remote_repository: {} are supplied by the neutral spec".format(reserved))
 
     # per-architecture specs/subtargets so that refresh-catalog can produce all locks from a single build
-    snapshot_specs = {
+    return {
         served_arch: ctx.actions.write_json(
             "{}.snapshot.spec.json".format(served_arch),
             dict(
                 snapshot_spec,
                 arch = arch_spelling(served_arch, system),
                 baseurl = expand_baseurl(baseurl, served_arch, system),
-                id = rid,
+                id = ctx.label.name,
             ),
             has_content_based_path = False,
         )
         for served_arch in architectures
     }
+
+def remote_repository_base(
+    *,
+    arch: str,
+    baseurl: str,
+    package_system: Dependency,
+    repo_dir: Artifact,
+    signing_keys: dict[str, Artifact | None],
+    snapshot_specs: dict[str, Artifact],
+    pinned_at: str | None = None,
+) -> list[Provider]:
+    """Register the package-system-neutral interface to a remote repository.
+
+    `snapshot_specs` maps every served architecture to its snapshot spec. The manifest of every
+    served architecture is offered as `[manifest.<architecture>]`, so refresh-catalog reads each
+    one's expanded URL from the one place that expands it.
+    """
+    system = package_system[PackageSystemInfo]
 
     def snapshot(served_arch: str) -> list[Provider]:
         return [DefaultInfo(), RunInfo(args = cmd_args(system.snapshot[RunInfo], "--spec", snapshot_specs[served_arch]))]
@@ -678,7 +739,7 @@ def declare_remote_repository(
     url = pin.baseurl if pin != None else baseurl
 
     # The lock of each architecture, None until refresh-catalog has written one. A repository
-    # declared but never refreshed still analyzes; consuming its empty pool fails.
+    # declared but never refreshed still analyzes; installing from it or resolving against it fails.
     locks = {}
     for arch in architectures:
         committed = glob([_repository_lock_path(name.removesuffix(".repository"), arch)])

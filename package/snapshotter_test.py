@@ -1,16 +1,19 @@
 # SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
 # SPDX-License-Identifier: MPL-2.0
 
-"""Tests for the download of a file of a repository.
+"""Tests for the download of a file of a repository, and for the snapshot driver's command line.
 
-The tests replace the HTTP response.
+The download tests replace the HTTP response.
 
 buck test tine//package:test
 """
 
 import http.client
 import io
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from typing import Self, override
 from unittest import mock
 
@@ -64,6 +67,41 @@ class Download(unittest.TestCase):
         # names the number of missing bytes.
         with self.assertRaisesRegex(ConnectionError, "ended 4 bytes early"):
             self.download(*(Response(b"arch", missing=4) for _ in range(4)))
+
+
+class Run(unittest.TestCase):
+    def test_writes_the_metadata_or_the_inventory_of_a_repository(self) -> None:
+        # Without --repository, run() must write the metadata that the snapshot callable returns. With
+        # it, run() must pass the spec and the directory to the inventory callable and write what it
+        # returns. Use callables that record their arguments and compare the files run() writes.
+        metadata = snapshotter.RepositoryMetadata(files=[], inline={"repomd.xml": "<repomd/>"})
+        entry = snapshotter.PackageEntry(location="Packages/b/bash.rpm", size=1501148)
+        seen: list[object] = []
+
+        def snapshot(spec: snapshotter.Spec) -> snapshotter.RepositoryMetadata:
+            seen.append(spec)
+            return metadata
+
+        def inventory(spec: snapshotter.Spec, repository: Path) -> dict[str, snapshotter.PackageEntry]:
+            seen.append((spec, repository))
+            return {"ab" * 32: entry}
+
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            spec = {"id": "fedora", "baseurl": "https://mirror.invalid/fedora", "arch": "x86_64"}
+            (root / "spec.json").write_text(json.dumps(spec))
+
+            # Pin the metadata.
+            argv = ["--spec", str(root / "spec.json"), "--out", str(root / "snapshot.json")]
+            snapshotter.run("snapshot", snapshotter.Spec, snapshot, inventory, argv)
+            self.assertEqual(json.loads((root / "snapshot.json").read_text()), {"metadata": metadata})
+
+            # List the packages of the materialized repository.
+            argv = [*argv[:3], str(root / "inventory.json"), "--repository", str(root / "repo")]
+            snapshotter.run("snapshot", snapshotter.Spec, snapshot, inventory, argv)
+            self.assertEqual(json.loads((root / "inventory.json").read_text()), {"ab" * 32: entry})
+
+        self.assertEqual(seen, [spec, (spec, root / "repo")])
 
 
 if __name__ == "__main__":

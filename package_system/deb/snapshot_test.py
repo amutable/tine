@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
 # SPDX-License-Identifier: MPL-2.0
 
-"""Tests for pinning a Debian suite's index and inventory.
+"""Tests for pinning a Debian suite's index and for reading its inventory.
 
 buck test tine//package_system/deb:test
 """
@@ -165,6 +165,44 @@ class TestInventory(unittest.TestCase):
         ):
             with tempfile.TemporaryDirectory() as scratch, self.assertRaises(SystemExit):
                 snapshot.inventory("main", self._index(Path(scratch), record))
+
+
+SPEC: snapshot.Spec = {
+    "id": "main",
+    "baseurl": BASEURL,
+    "arch": "amd64",
+    "suite": "trixie",
+    "component": "main",
+}
+
+
+class TestPinnedInventory(unittest.TestCase):
+    def test_reads_the_index_of_a_suite(self) -> None:
+        # pinned_inventory() must find the compressed index below dists/ in a materialized suite and
+        # return the packages it describes.
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            index = root / "dists/trixie/main/binary-amd64/Packages.gz"
+            index.parent.mkdir(parents=True)
+            index.write_bytes(gzip.compress(packages_record().encode()))
+            packages = snapshot.pinned_inventory(SPEC, root)
+
+        self.assertEqual(list(packages), [DEB])
+
+    def test_reads_the_index_of_a_flat_repository_at_its_root(self) -> None:
+        # A materialized flat repository has no dists/ directory, so pinned_inventory() must read the
+        # index from its root.
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / "Packages").write_text(packages_record())
+            packages = snapshot.pinned_inventory(SPEC, root)
+
+        self.assertEqual(list(packages), [DEB])
+
+    def test_fails_without_a_pinned_index(self) -> None:
+        # A materialized repository without an index must fail rather than yield an empty inventory.
+        with tempfile.TemporaryDirectory() as scratch, self.assertRaises(SystemExit):
+            snapshot.pinned_inventory(SPEC, Path(scratch))
 
 
 if __name__ == "__main__":

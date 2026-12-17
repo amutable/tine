@@ -1,23 +1,22 @@
 # SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
 # SPDX-License-Identifier: MPL-2.0
 
-"""Pin one repository: its build metadata, and every package it currently serves.
+"""Pin one repository's build metadata, and list the packages that pinned metadata describes.
 
-Refresh runs a host-side fetch-and-parse step per repository, and whichever package system owns
-it, that step answers the same request: the metadata a build materializes to make the repository
-local again, and an inventory keyed by the content checksum every package is fetched by. Only how
-a repository describes those is its own, so the fetching, the merge rule, the JSON and the
-invocation happen here and a driver is left with its own metadata format.
+Refresh runs a driver on the host to pin the metadata files that a build downloads to recreate the
+repository. A build runs the same driver offline on those files to list every package of the
+repository, keyed by the checksum the build fetches it by. A package system's driver only parses its
+own metadata format. The downloads, the merge of duplicate packages, the JSON output and the command
+line are shared here.
 """
 
 import argparse
 import hashlib
 import http.client
 import json
-import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
-from typing import IO, Any, TypedDict
+from typing import IO, TypedDict
 
 import specs
 from util import fail, text_destination, urlopen, with_retries
@@ -185,51 +184,35 @@ def add_package(packages: dict[str, PackageEntry], rid: str, digest: str, entry:
     previous["location"] = min(previous["location"], entry["location"])
 
 
-def _write_packages(output: IO[str], packages: Mapping[str, PackageEntry]) -> None:
-    # One package per line keeps this large generated file reviewable.
-    output.write("{\n")
-    entries = sorted(packages.items())
-    for index, (digest, package) in enumerate(entries):
-        comma = "," if index + 1 < len(entries) else ""
-        entry = json.dumps(package, sort_keys=True, separators=(",", ":"))
-        output.write(f"    {json.dumps(digest)}: {entry}{comma}\n")
-    output.write("  }")
-
-
-def write_snapshot(path: Path, snapshot: Mapping[str, Any]) -> None:
-    """Write a snapshot as deterministic, reviewable UTF-8 JSON, replacing a path atomically."""
-    with text_destination(path) as output:
-        output.write("{\n")
-        keys = sorted(snapshot)
-        for index, key in enumerate(keys):
-            comma = "," if index + 1 < len(keys) else ""
-            output.write(f"  {json.dumps(key)}: ")
-            if key == "packages":
-                _write_packages(output, snapshot[key])
-            else:
-                output.write(json.dumps(snapshot[key], indent=2, sort_keys=True).replace("\n", "\n  "))
-            output.write(f"{comma}\n")
-        output.write("}\n")
-
-
 def run[T](
     prog: str,
     shape: specs.Shape[T],
-    inventory: Callable[[T], Mapping[str, Any]],
+    snapshot: Callable[[T], RepositoryMetadata],
+    inventory: Callable[[T, Path], dict[str, PackageEntry]],
     argv: list[str] | None = None,
 ) -> None:
-    """Take the repository's inventory and write it where this invocation asks.
+    """Pin the repository's metadata, or list the packages of a materialized repository.
 
     `--out` stays on the command line rather than in the spec: a repository publishes its
-    `[snapshot]` sub-target as something to run, and the caller chooses where the result lands.
+    `[snapshot]` sub-target as something to run, and the caller chooses where the result is written.
+    `--repository` is on the command line too: the build reuses the spec file of the `[snapshot]`
+    sub-target, and refresh runs that sub-target before the repository has a snapshot to materialize.
     """
     parser = argparse.ArgumentParser(prog=prog)
     specs.add_argument(parser)
-    parser.add_argument("--out", required=True, help="snapshot path to write, or `-` for stdout")
+    parser.add_argument("--out", required=True, help="path to write, or `-` for stdout")
+    parser.add_argument(
+        "--repository",
+        type=Path,
+        help="write the inventory of the pinned metadata in this materialized repository instead",
+    )
     args = parser.parse_args(argv)
 
-    snapshot = inventory(specs.load(shape, args.spec, prog=prog))
-    out = Path(args.out)
-    write_snapshot(out, snapshot)
-    where = "stdout" if str(out) == "-" else str(out)
-    print(f"wrote {where} ({len(snapshot['packages'])} packages)", file=sys.stderr)
+    spec = specs.load(shape, args.spec, prog=prog)
+    with text_destination(Path(args.out)) as output:
+        if args.repository is not None:
+            json.dump(inventory(spec, args.repository), output, sort_keys=True)
+        else:
+            # Indented and sorted, so a refresh changes as few committed lines as possible.
+            json.dump({"metadata": snapshot(spec)}, output, indent=2, sort_keys=True)
+            output.write("\n")
