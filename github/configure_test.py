@@ -72,7 +72,12 @@ state["calls"].append(command)
 stdin = sys.stdin.read() if "--input" in sys.argv or sys.argv[1:3] == ["secret", "set"] else ""
 if os.environ.get("FAKE_GH_FAIL") and command.startswith(os.environ["FAKE_GH_FAIL"]):
     sys.exit(1)
-if sys.argv[1:3] == ["repo", "view"]:
+status = 0
+if sys.argv[1:3] == ["auth", "status"]:
+    status = 0 if state.get("login", True) else 1
+elif sys.argv[1:3] == ["auth", "login"]:
+    state["login"] = True
+elif sys.argv[1:3] == ["repo", "view"]:
     info = {"nameWithOwner": "o/r", "defaultBranchRef": {"name": "main"}}
     print(json.dumps(info | {"viewerPermission": state.get("permission", "ADMIN")}))
 elif command == "api repos/o/r/environments/self/deployment-branch-policies":
@@ -93,6 +98,7 @@ elif sys.argv[1:3] == ["secret", "set"]:
     state["secrets"][sys.argv[3]] = state["keys"][-1]["id"]
 with open(path, "w") as stream:
     json.dump(state, stream)
+sys.exit(status)
 """
 
 
@@ -518,9 +524,30 @@ class ConfigureTest(FakeGhTest):
         # and sets up the deploy key. Check the gh command, the copy and the deploy key.
         self.configure()
         state = self.read_state()
-        self.assertTrue(state["calls"][0].startswith("repo view o/r "))
+        self.assertEqual(state["calls"][0], "auth status --active --hostname github.com")
+        self.assertTrue(state["calls"][1].startswith("repo view o/r "))
         self.assertIn("    if: github.repository == 'o/r'\n", (self.workflows / "bump.yml").read_text())
         self.assertEqual(state["secrets"], {configure.SECRET: 1})
+
+    def test_configure_asks_for_a_login(self) -> None:
+        # The admin who runs configure may never have logged in with gh. Give the fake gh no login, and
+        # check that configure runs `gh auth login` for SSH before it runs gh on the repository.
+        self.write_state({"calls": [], "policies": [], "keys": [], "secrets": {}, "login": False})
+        with mock.patch.object(configure.sys.stdin, "isatty", return_value=True):
+            self.configure()
+        calls = self.read_state()["calls"]
+        login = "auth login --hostname github.com --git-protocol ssh --skip-ssh-key"
+        self.assertEqual(calls[:2], ["auth status --active --hostname github.com", login])
+        self.assertTrue(calls[2].startswith("repo view o/r "))
+
+    def test_configure_without_a_login_or_a_terminal(self) -> None:
+        # Without a terminal, `gh auth login` waits for a device code until the code expires. Give the
+        # fake gh no login and configure no terminal, and check that configure fails before it logs in.
+        self.write_state({"calls": [], "policies": [], "keys": [], "secrets": {}, "login": False})
+        with mock.patch.object(configure.sys.stdin, "isatty", return_value=False):
+            with self.assertRaisesRegex(SystemExit, "set GH_TOKEN"):
+                self.configure()
+        self.assertEqual(self.read_state()["calls"], ["auth status --active --hostname github.com"])
 
     def test_configure_fails_without_a_repository(self) -> None:
         # Without the repository in tine.toml, configure has no repository to run gh on. Check that it
