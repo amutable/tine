@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -192,8 +193,9 @@ class ProjectTest(unittest.TestCase):
 
     def write(self, update: bool = False) -> None:
         configure.check_project(self.root, self.cell)
+        shutil.copytree(self.sources, self.cell / configure.WORKFLOWS, dirs_exist_ok=True)
         with contextlib.redirect_stdout(io.StringIO()):
-            configure.write_project(self.root, self.cell, self.sources, update)
+            configure.write_project(self.root, self.cell, update)
 
     def step(self) -> list[str]:
         """Return the lines of the credentials step in the copy of bump.yml."""
@@ -508,6 +510,7 @@ class MainTest(FakeGhTest):
         (self.root / "tine.toml").write_text(CONFIG.replace("acme/os", "o/r"))
         self.enterContext(mock.patch.object(configure, "buck_output", return_value=str(self.root)))
         self.enterContext(mock.patch.object(configure, "package_directory", return_value=self.root / "tine"))
+        shutil.copytree(REAL_WORKFLOWS, self.root / "tine" / configure.WORKFLOWS)
 
     def main(self, *args: str) -> None:
         argv = ["configure", *args]
@@ -515,9 +518,9 @@ class MainTest(FakeGhTest):
             configure.main()
 
     def test_configure(self) -> None:
-        # configure runs gh on the repository from tine.toml, copies tine's workflows from the output of
-        # tine//:workflows and sets up the deploy key. Check the gh command, the copy and the deploy key.
-        self.main("--gh", str(self.gh), "--workflows", os.environ["TINE_WORKFLOWS"])
+        # configure runs gh on the repository from tine.toml, copies tine's workflows from the tine cell
+        # and sets up the deploy key. Check the gh command, the copy and the deploy key.
+        self.main("--gh", str(self.gh))
         state = self.read_state()
         self.assertTrue(state["calls"][0].startswith("repo view o/r "))
         self.assertIn("    if: github.repository == 'o/r'\n", (self.workflows / "bump.yml").read_text())
@@ -529,7 +532,7 @@ class MainTest(FakeGhTest):
         (self.root / "tine.toml").write_text(CONFIG.replace('[github]\nrepository = "acme/os"\n', ""))
         message = 'add repository = "<owner>/<name>" to \\[github\\] in .*/project/tine.toml'
         with self.assertRaisesRegex(SystemExit, message):
-            self.main("--gh", str(self.gh), "--workflows", os.environ["TINE_WORKFLOWS"])
+            self.main("--gh", str(self.gh))
         self.assertEqual(self.read_state()["calls"], [])
 
     def test_configure_needs_ssh_keygen(self) -> None:
@@ -537,7 +540,7 @@ class MainTest(FakeGhTest):
         # ssh-keygen, and check that configure fails before it runs gh or writes a copy.
         with mock.patch.object(configure.shutil, "which", return_value=None):
             with self.assertRaisesRegex(SystemExit, "needs ssh-keygen"):
-                self.main("--gh", str(self.gh), "--workflows", os.environ["TINE_WORKFLOWS"])
+                self.main("--gh", str(self.gh))
         self.assertEqual(self.read_state()["calls"], [])
         self.assertFalse(self.workflows.exists())
 
@@ -546,15 +549,9 @@ class MainTest(FakeGhTest):
         # and runs no gh command.
         self.workflows.mkdir(parents=True)
         (self.workflows / "bump.yml").write_text(configure.GENERATED + "old\n")
-        self.main("--update", "--workflows", os.environ["TINE_WORKFLOWS"])
+        self.main("--update")
         self.assertIn("    if: github.repository == 'o/r'\n", (self.workflows / "bump.yml").read_text())
         self.assertEqual(self.read_state()["calls"], [])
-
-    def test_requires_the_workflows(self) -> None:
-        # The configure and update-workflows commands pass --workflows. Check that configure refuses to
-        # run without it.
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            self.main("--update")
 
 
 if __name__ == "__main__":

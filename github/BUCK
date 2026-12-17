@@ -31,8 +31,6 @@ command_alias(
     args = [
         "--gh",
         "$(location_exec //tools:gh)",
-        "--workflows",
-        "$(location //:workflows)",
     ],
     exe = ":configure-driver",
     visibility = ["PUBLIC"],
@@ -41,11 +39,7 @@ command_alias(
 # PUBLIC: `tine bump` runs it in a consuming project after it moves the tine pin.
 command_alias(
     name = "update-workflows",
-    args = [
-        "--update",
-        "--workflows",
-        "$(location //:workflows)",
-    ],
+    args = ["--update"],
     exe = ":configure-driver",
     visibility = ["PUBLIC"],
 )
