@@ -106,13 +106,15 @@ python.test(
 python.test(
     name = "test",
     box = "//tools:dev.box",
-    deps = ["//:specs", "//:util", "//package:snapshotter"],
+    deps = ["//:specs", "//:util", "//package:href", "//package:snapshotter"],
     srcs = [
         "alpm.py",
         "alpm_test.py",
         "gnupg.py",
         "gnupg_test.py",
         "keyring.py",
+        "snapshot.py",
+        "snapshot_test.py",
         "verify.py",
         "verify_test.py",
     ],

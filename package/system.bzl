@@ -81,7 +81,7 @@ package_system = rule(
         "package_suffix": attrs.string(doc = "file suffix a selected native package is named with"),
         "pkgdb": attrs.exec_dep(providers = [RunInfo], doc = "capture an installed root's package database"),
         "plan": attrs.exec_dep(providers = [RunInfo], doc = "resolve package transactions"),
-        "snapshot": attrs.exec_dep(providers = [RunInfo], doc = "repository snapshot generator"),
+        "snapshot": attrs.exec_dep(providers = [RunInfo], doc = "pin a repository's metadata, and list the packages of a materialized repository"),
         "solver_cache": attrs.bool(
             default = True,
             doc = "whether the planner reuses metadata prebuilt by its `make-cache` verb",

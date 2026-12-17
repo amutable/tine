@@ -614,8 +614,8 @@ def _commit(catalog_dir: Path) -> None:
 def _differences(committed: Path, regenerated: str, limit: int = 24) -> str:
     """What a regenerated file says that the committed one does not, bounded.
 
-    A snapshot runs to tens of thousands of lines, so a full diff of one is unreadable and a diff
-    of five is worse; enough to name what moved is the useful amount.
+    A box lock has about a thousand lines, so a full diff of one is unreadable. The first lines of
+    the diff are enough to name what changed.
     """
     if not committed.exists():
         return f"{committed}: not committed yet\n"

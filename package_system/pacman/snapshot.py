@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
 # SPDX-License-Identifier: MPL-2.0
 
-"""Pin an alpm repository's database and its authoritative package inventory.
+"""Pin an alpm repository's database, and list the packages that the pinned database describes.
 
 Unlike repomd, an alpm database is one file that carries no checksum of its own and no
 content-addressed name, so the snapshot pins the bytes this refresh saw. That only stays buildable
@@ -11,7 +11,6 @@ are.
 
 import sys
 import tempfile
-from collections.abc import Mapping
 from pathlib import Path
 
 from util import fail
@@ -41,27 +40,24 @@ def _inventory(rid: str, db: Path) -> dict[str, PackageEntry]:
     return packages
 
 
-def snapshot_repository(spec: Spec) -> Mapping[str, object]:
-    """Pin one repository's database and the packages it currently describes."""
+def pinned_inventory(spec: Spec, repository: Path) -> dict[str, PackageEntry]:
+    """Index the pinned database of a materialized repository."""
+    rid = spec["id"]
+    return _inventory(rid, repository / relative_href(rid, "database", spec["db"]))
+
+
+def snapshot_repository(spec: Spec) -> RepositoryMetadata:
+    """Pin one repository's database."""
     rid, name = spec["id"], spec["db"]
     print(f"{rid}: snapshotting {name}…", file=sys.stderr)
     url = spec["baseurl"].rstrip("/") + "/" + relative_href(rid, "database", name)
-    with tempfile.TemporaryDirectory() as scratch:
-        db = Path(scratch) / name
-        with db.open("w+b") as stream:
-            sha256, size = snapshotter.download(rid, "database", url, stream)
-        packages = _inventory(rid, db)
-    return {
-        "metadata": RepositoryMetadata(
-            files=[MetadataFile(out=name, url=url, sha256=sha256, size=size)],
-            inline={},
-        ),
-        "packages": packages,
-    }
+    with tempfile.TemporaryFile() as stream:
+        sha256, size = snapshotter.download(rid, "database", url, stream)
+    return RepositoryMetadata(files=[MetadataFile(out=name, url=url, sha256=sha256, size=size)], inline={})
 
 
 def main(argv: list[str] | None = None) -> None:
-    snapshotter.run("snapshot", Spec, snapshot_repository, argv)
+    snapshotter.run("snapshot", Spec, snapshot_repository, pinned_inventory, argv)
 
 
 if __name__ == "__main__":

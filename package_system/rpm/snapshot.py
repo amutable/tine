@@ -1,17 +1,17 @@
 # SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
 # SPDX-License-Identifier: MPL-2.0
 
-"""Pin a repository's build metadata and authoritative RPM inventory.
+"""Pin a repository's build metadata, and list the RPMs that its pinned primary stream describes.
 
-The snapshot contains filtered repomd, pinned streams, and a pkgid-keyed package index.
+The snapshot contains the filtered repomd and the pinned streams. The inventory is keyed by pkgid.
 """
 
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from contextlib import ExitStack
-from pathlib import PurePosixPath
-from typing import Protocol, TypedDict
+from pathlib import Path, PurePosixPath
+from typing import Protocol
 
 from util import MAGIC, decompressor, fail
 
@@ -26,11 +26,6 @@ _XML_NS = "http://www.w3.org/XML/1998/namespace"
 _REQUIRED_STREAMS = ("primary", "filelists")
 _OPTIONAL_STREAMS = ("group",)
 _KEPT_STREAMS = frozenset(_REQUIRED_STREAMS + _OPTIONAL_STREAMS)
-
-
-class RepositorySnapshot(TypedDict):
-    metadata: RepositoryMetadata
-    packages: dict[str, PackageEntry]
 
 
 class BinaryReader(Protocol):
@@ -99,18 +94,19 @@ def _parse_primary(rid: str, source: BinaryReader) -> dict[str, PackageEntry]:
     return packages
 
 
-def _load_package_index(rid: str, stream: MetadataFile) -> dict[str, PackageEntry]:
-    """Download, verify, decompress, and parse the pinned primary stream."""
-    with tempfile.TemporaryFile("w+b") as compressed:
-        snapshotter.download(
-            rid,
-            "primary stream",
-            stream["url"],
-            compressed,
-            size=int(stream["size"]),
-            sha256=stream["sha256"],
-        )
-        compressed.seek(0)
+def _stream_path(href: str) -> str:
+    """The path of a stream in the materialized repository."""
+    return f"repodata/{PurePosixPath(href).name}"
+
+
+def pinned_inventory(spec: snapshotter.Spec, repository: Path) -> dict[str, PackageEntry]:
+    """Parse the primary stream that the pinned repomd.xml of a materialized repository names."""
+    rid = spec["id"]
+    data = ET.parse(repository / "repodata/repomd.xml").find(f"{{{_REPOMD_NS}}}data[@type='primary']")
+    if data is None:
+        fail(f"{rid}: repomd.xml has no primary stream")
+    href = _location_href(rid, "primary stream", data.find(f"{{{_REPOMD_NS}}}location"))
+    with (repository / _stream_path(href)).open("rb") as compressed:
         magic = compressed.read(MAGIC)
         compressed.seek(0)
         open_compressed = decompressor(magic)
@@ -146,7 +142,7 @@ def _repository_stream(
 
     href = _location_href(rid, f"{stream_type} stream", location)
     return MetadataFile(
-        out=f"repodata/{PurePosixPath(href).name}",
+        out=_stream_path(href),
         url=baseurl + href,
         sha256=snapshotter.checksum(rid, f"{stream_type} stream", checksum.text),
         # Recording the compressed size avoids an unpinned HEAD request later.
@@ -154,7 +150,7 @@ def _repository_stream(
     )
 
 
-def snapshot_repodata(rid: str, baseurl: str) -> RepositorySnapshot:
+def snapshot_repodata(rid: str, baseurl: str) -> RepositoryMetadata:
     """Pin one repo's build-time repodata; see the module docstring for the shape."""
     print(f"{rid}: snapshotting repodata…", file=sys.stderr)
     base = baseurl.rstrip("/") + "/"
@@ -169,7 +165,6 @@ def snapshot_repodata(rid: str, baseurl: str) -> RepositorySnapshot:
     kept: set[str] = set()
     streams: list[MetadataFile] = []
     outputs: set[str] = set()
-    primary: MetadataFile | None = None
     # The filtered repomd becomes the exact local repository view consumed by libdnf5.
     for data in list(root.findall(f"{{{_REPOMD_NS}}}data")):
         stream_type = data.get("type")
@@ -185,26 +180,22 @@ def snapshot_repodata(rid: str, baseurl: str) -> RepositorySnapshot:
             fail(f"{rid}: repomd.xml streams share output basename {stream['out']!r}")
         outputs.add(stream["out"])
         streams.append(stream)
-        if stream_type == "primary":
-            primary = stream
 
     if missing := [stream for stream in _REQUIRED_STREAMS if stream not in kept]:
         fail(f"{rid}: repomd.xml missing {missing}")
-    if primary is None:
-        fail(f"{rid}: repomd.xml has no primary stream")
 
     filtered = ET.tostring(root, encoding="unicode", xml_declaration=True)
-    return {
-        # The filtered repomd is the exact local repository view libdnf5 consumes, so it travels
-        # as bytes rather than as something to fetch again.
-        "metadata": RepositoryMetadata(files=streams, inline={"repodata/repomd.xml": filtered}),
-        "packages": _load_package_index(rid, primary),
-    }
+    # libdnf5 reads the filtered repomd.xml, which no mirror serves, so the snapshot contains it verbatim.
+    return RepositoryMetadata(files=streams, inline={"repodata/repomd.xml": filtered})
 
 
 def main(argv: list[str] | None = None) -> None:
     snapshotter.run(
-        "snapshot", snapshotter.Spec, lambda spec: snapshot_repodata(spec["id"], spec["baseurl"]), argv
+        "snapshot",
+        snapshotter.Spec,
+        lambda spec: snapshot_repodata(spec["id"], spec["baseurl"]),
+        pinned_inventory,
+        argv,
     )
 
 

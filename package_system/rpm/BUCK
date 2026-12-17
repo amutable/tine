@@ -76,6 +76,12 @@ python.binary(
     main = "snapshot.py",
 )
 
+python.test(
+    name = "snapshot-test",
+    srcs = ["snapshot.py", "snapshot_test.py"],
+    deps = ["//:util", "//package:href", "//package:snapshotter"],
+)
+
 python.library(name = "rpmkeys", srcs = ["rpmkeys.py"])
 
 python.binary(

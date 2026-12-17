@@ -363,14 +363,13 @@ Normal builds do not resolve against live network repositories. The catalog cont
 optional generated forms:
 
 - `snapshot/repo/<name>.<architecture>.json` pins one repository's build metadata for one of the
-  architectures its mirror serves, and that architecture's complete package inventory,
-  keyed by SHA-256 checksum. The metadata is files named by where each lands in the materialized
-  repository: some fetched against a stated checksum, some carried verbatim where the pin narrowed what
-  the mirror served. What goes in them belongs to the package system; placing them does not. Where the
-  mirror itself names metadata by content, the snapshot pins each stream by its own checksum and drops
-  the ones the resolver will not read; where it does not, the snapshot pins the bytes the refresh saw,
-  which stays buildable only against a mirror that serves immutable snapshots and not against an
-  ordinary rolling one;
+  architectures its mirror serves. The build parses the package inventory, keyed by SHA-256 checksum, from
+  that metadata. The metadata is files named by where each lands in the materialized repository: some fetched
+  against a stated checksum, some carried verbatim where the pin narrowed what the mirror served. What goes
+  in them belongs to the package system; placing them does not. Where the mirror itself names metadata by
+  content, the snapshot pins each stream by its own checksum and drops the ones the resolver will not read;
+  where it does not, the snapshot pins the bytes the refresh saw, which stays buildable only against a mirror
+  that serves immutable snapshots and not against an ordinary rolling one;
 - `snapshot/box/<name>.<architecture>.json` optionally freezes a box transaction for one architecture.
   Remote records contain
   `{source, repo, pkg_checksum, package_id, url, size}`: the checksum verifies the bytes, while `url` and
@@ -410,14 +409,15 @@ phases. Pass another package of repositories and boxes after `--`, for example
    phase and checks the committed pins.
 1. Fetch every signing key the selected repositories declare and the catalog does not hold yet, on the
    host. `verify-catalog` reports a missing one.
-2. Run every remote repository's `[snapshot.<architecture>]` sub-target on the host, once per
-   architecture its mirror serves. The snapshot driver downloads and verifies repository metadata, drops
-   unused streams, validates package locations, and writes deterministic, pure snapshot JSON. It does not
-   carry packages forward from an earlier snapshot. It only reads metadata, so any host runs it. Every
-   `go.releases` target's `[snapshot]` sub-target runs in the same phase, unless `--box` selects boxes
-   without `--go`. It snapshots the releases in the committed snapshot, and with `--advance` the newest
-   patch release of every minor version from Go 1.21 on instead. `--go` alone refreshes only the
-   `go.releases` targets, so their advance needs no repository advance.
+2. Run every remote repository's `[snapshot.<architecture>]` sub-target on the host, once per architecture
+   its mirror serves. The snapshot driver pins the repository's metadata files by checksum, drops unused
+   streams, and writes deterministic, pure snapshot JSON. The build lists the packages from the pinned files,
+   so a bad package location fails the build rather than the refresh. It does not carry packages forward from
+   an earlier snapshot. It only reads metadata, so any host runs it. Every `go.releases` target's
+   `[snapshot]` sub-target runs in the same phase, unless `--box` selects boxes without `--go`. It snapshots
+   the releases in the committed snapshot, and with `--advance` the newest patch release of every minor
+   version from Go 1.21 on instead. `--go` alone refreshes only the `go.releases` targets, so their advance
+   needs no repository advance.
 3. Run the selected boxes' `<box>.lock.<architecture>` targets against the freshly pinned repository trees
    and atomically replace their optional frozen transactions. The target box's release, repository
    selection, package list, and architecture define the solve. A lock target carries its architecture as
@@ -439,7 +439,7 @@ taken at and a snapshot has to be on disk before the box reading it resolves, so
 file it wrote: the advanced pin beside the old snapshots would build neither catalog.
 
 A committed box lock retains any package transport needed to build that exact transaction. The repository
-package pool combines those retained transports with its current snapshot, so every intermediate refresh
+package pool combines those retained transports with its current inventory, so every intermediate refresh
 state remains buildable and an interrupted refresh can simply be re-run. Where the repository's metadata
 rather than the package carries the proof of a package, a lock also records the metadata it was resolved
 against, as `metadata` entries, and the repository materializes that generation under `retained/` while
@@ -464,14 +464,14 @@ snapshot and resolve phases by labelling its repositories rather than by being n
 Advancing a pin is not there yet: the tool holds a table mapping each system's repository label to the
 pin attribute it rewrites and to the function that asks that mirror for its newest snapshot.
 
-A remote repository declaration derives its optional snapshot by stripping `.repository` from the target
-name and looking under `snapshot/repo/`. This lets a new repository target analyze before its first refresh;
-consuming its empty package pool fails with an explicit instruction to refresh the catalog. A box that
-resolves itself needs a usable committed bootstrap transaction. A new box instead resolves through the box
-its release names, or through a `resolver_box` of its own; the predecessor supplies only the execution
-environment for the planner, while the new box's release, repositories, packages, and architecture define
-the generated transaction. Refreshing the
-catalog is optional for that box and freezes the generated result at the conventional lock path.
+A remote repository declaration derives its optional snapshot by stripping `.repository` from the target name
+and looking under `snapshot/repo/`. This lets a new repository target analyze before its first refresh;
+installing from it or resolving against it fails with an explicit instruction to refresh the catalog. A box
+that resolves itself needs a usable committed bootstrap transaction. A new box instead resolves through the
+box its release names, or through a `resolver_box` of its own; the predecessor supplies only the execution
+environment for the planner, while the new box's release, repositories, packages, and architecture define the
+generated transaction. Refreshing the catalog is optional for that box and freezes the generated result at
+the conventional lock path.
 
 The refresh convention keeps repository and box declarations plus their generated data in the active
 catalog's root Buck package, with generated data grouped under `snapshot/{repo,box,key,go}/`. This makes
@@ -481,7 +481,7 @@ inputs agree, the latter narrowed to the architecture being built for.
 ### Authoritative repository package pools
 
 Each remote repository target owns separate dynamic values for its pinned metadata and package pool.
-The pool expands the union of the current snapshot inventory and remote transports retained by committed
+The pool expands the union of the current inventory and remote transports retained by committed
 box locks into one digest-checked package artifact per checksum, and nothing else: a package is
 installed, and bootstrapped from, exactly as its repository serves it. A selected package is named with the
 one suffix its package system declares, whatever a repository happens to serve it under: an ecosystem that
@@ -1850,10 +1850,13 @@ profiles, repository selections, subpackage outputs) stays structured, and a dri
 rule owns instead of revalidating an argument grammar. A driver that invokes another driver does the same:
 the image layer driver writes an install spec for the package installer.
 
-Two exceptions are deliberate. A planner keeps its verb on the command line, since each verb has its own
+Three exceptions are deliberate. A planner keeps its verb on the command line, since each verb has its own
 spec schema. Both it and the snapshot driver keep `--out` there too: the box lock and `[snapshot]` run
 targets let a caller name the file to write, or `-` for stdout when it has nowhere to write one, and one
-calling convention per driver beats splitting the destination by verb.
+calling convention per driver beats splitting the destination by verb. The build lists a repository's
+packages with the spec file of its `[snapshot]` run target and passes the materialized repository as
+`--repository`. Refresh runs that target before the repository has a snapshot, so the shared spec can't name
+the directory.
 
 ### Store image snapshots with shared blobs
 
