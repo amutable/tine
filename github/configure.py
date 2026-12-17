@@ -163,11 +163,10 @@ def credentials_step(table: dict[str, str], indent: str) -> str:
     return "".join(f"{indent}{line}\n" for line in lines) + "\n"
 
 
-def write_project(root: Path, cell: Path, workflows: Path, update: bool) -> None:
-    """Copy tine's workflows from `workflows` into the project, and rewrite copies that start with GENERATED.
+def write_project(root: Path, cell: Path, update: bool) -> None:
+    """Copy tine's workflows from the tine `cell` into the project, and rewrite the copies with GENERATED.
 
-    `cell` is the tine cell of the project. With `update`, write no missing workflow. A project that deleted
-    a workflow does not get it back.
+    With `update`, write no missing workflow. A project that deleted a workflow does not get it back.
     """
     # tine's own checkout has no copies of its workflows.
     if cell == root:
@@ -197,7 +196,7 @@ def write_project(root: Path, cell: Path, workflows: Path, update: bool) -> None
                 f" in {cell.parent / CONFIG}, run `{(directory / COMMAND).as_posix()} buck run"
                 " tine//github:update-workflows` and commit the changes."
             )
-        source = workflows / f"{name}.yml"
+        source = cell / WORKFLOWS / f"{name}.yml"
         text = GENERATED + source.read_text(encoding="utf-8")
         # Each of tine's workflows contains ACTIONS, COMMAND, CREDENTIALS and GUARD. str.replace() and
         # re.sub() change nothing when the text is missing. configure would then copy a reworded line into
@@ -293,12 +292,6 @@ def main() -> None:
         "--gh", help="the gh program to run, which the repository check and the deploy key setup need"
     )
     parser.add_argument(
-        "--workflows",
-        required=True,
-        type=Path,
-        help="the output of tine//:workflows, which contains the workflows to copy",
-    )
-    parser.add_argument(
         "--rotate-deploy-key",
         action="store_true",
         help="replace the deploy key, even if the repository has one",
@@ -316,7 +309,7 @@ def main() -> None:
     cell = package_directory(f"{CELL}//")
     # The bump runs without gh and without the admin rights that a deploy key needs.
     if args.update:
-        write_project(root, cell, args.workflows / WORKFLOWS, update=True)
+        write_project(root, cell, update=True)
         return
     if cell == root:
         repository, where = REPOSITORY, "REPOSITORY in github/configure.py"
@@ -331,7 +324,7 @@ def main() -> None:
     if shutil.which("ssh-keygen") is None:
         fail("setting up the deploy key needs ssh-keygen from OpenSSH on the host")
     info = repository_info(args.gh, repository, where)
-    write_project(root, cell, args.workflows / WORKFLOWS, update=False)
+    write_project(root, cell, update=False)
     setup_deploy_key(args.gh, root, *info, args.rotate_deploy_key)
 
 

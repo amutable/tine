@@ -27,8 +27,7 @@ export_file(
     visibility = ["//bin/..."],
 )
 
-# github:configure and github:update-workflows copy the workflows into projects. github:configure-test
-# checks the copies.
+# github:configure-test checks the copies of the workflows that github:configure writes into projects.
 filegroup(
     name = "workflows",
     srcs = [
