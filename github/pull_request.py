@@ -67,7 +67,9 @@ def run_url(repository: str) -> str:
 
 def ensure_label(label: str, description: str) -> None:
     """Create the label every run of this kind is found by; gh does not create one implicitly."""
-    if not gh("label", "list", "--search", label):
+    # `gh label list --search` also lists labels whose description contains a word of the label.
+    names = gh("label", "list", "--search", label, "--limit", "1000", "--json", "name", "--jq", ".[].name")
+    if label not in names.splitlines():
         gh("label", "create", label, "--color", "ededed", "--description", description)
 
 

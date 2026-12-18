@@ -24,3 +24,9 @@ python.test(
     deps = [":lib"],
     env = {"TINE_WORKFLOWS": "$(location //:workflows)"},
 )
+
+python.test(
+    name = "pull-request-test",
+    srcs = ["pull_request_test.py"],
+    deps = [":lib"],
+)
