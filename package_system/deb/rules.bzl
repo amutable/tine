@@ -3,6 +3,7 @@
 
 """deb repositories, pinned to snapshot.debian.org."""
 
+load("//package:pins.bzl", "pin_key", "pinned_snapshot")
 load("//package:repository.bzl", "RepositoryPin", "declare_remote_repository")
 
 PACKAGE_SYSTEM = "@tine//package_system/deb:package_system"
@@ -11,9 +12,9 @@ PACKAGE_SYSTEM = "@tine//package_system/deb:package_system"
 # the archive: `debian-security` is another archive next to `debian`.
 ARCHIVE_MIRROR = "https://snapshot.debian.org/archive/debian"
 
-def _check_snapshot(snapshot: str) -> None:
+def _check_snapshot(group: str, snapshot: str) -> None:
     if len(snapshot) != 16 or snapshot[8] != "T" or snapshot[-1] != "Z" or not (snapshot[:8] + snapshot[9:15]).isdigit():
-        fail("archive_snapshot must be a YYYYMMDDTHHMMSSZ archive timestamp: {}".format(snapshot))
+        fail("catalog//:pins.json pins {} to {!r}, which is not a YYYYMMDDTHHMMSSZ archive timestamp".format(group, snapshot))
 
 def _pinned_at(snapshot: str) -> str:
     """Return the archive timestamp as ISO 8601. The tree holds what the archive had published by then."""
@@ -26,7 +27,7 @@ def deb_remote_repository(
     component: str | None = None,
     baseurl: str | None = None,
     archive_mirror: str | None = None,
-    archive_snapshot: str | None = None,
+    pin_group: str | None = None,
     **kwargs,
 ) -> None:
     """Declare a Debian repository, optionally pinned to a snapshot.debian.org timestamp.
@@ -34,18 +35,21 @@ def deb_remote_repository(
     A live mirror replaces its index within hours, and a committed snapshot then no longer builds.
     The timestamped trees of snapshot.debian.org never change. One tine repository is one component
     of a suite for all architectures. Debian puts the architecture into the path of the index and
-    not into the mirror URL, so all architectures share the base URL.
+    not into the mirror URL, so all architectures share the base URL. A repository with `archive_mirror`
+    reads its timestamp from the catalog's pins.json under the key that `pin_key()` makes of `pin_group`,
+    by default its name without `.repository`.
     """
 
     # The component defaults to the last part of the name: `main` for `debian.trixie.main.repository`.
     component = component or name.removesuffix(".repository").split(".")[-1]
-    if (archive_mirror == None) != (archive_snapshot == None):
-        fail("deb_remote_repository requires archive_mirror and archive_snapshot together: {}".format(name))
     pin = None
     if archive_mirror != None:
-        _check_snapshot(archive_snapshot)
+        group = pin_key(pin_group or name.removesuffix(".repository"))
+        archive_snapshot = pinned_snapshot(group)
+        _check_snapshot(group, archive_snapshot)
         pin = RepositoryPin(
             baseurl = "{}/{}".format(archive_mirror.rstrip("/"), archive_snapshot),
+            group = group,
             metadata = {
                 "debian.mirror": archive_mirror,
                 "debian.snapshot": archive_snapshot,

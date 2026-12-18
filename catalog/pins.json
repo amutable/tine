@@ -1,0 +1,11 @@
+{
+  "arch.rolling": {
+    "snapshot": "2026/12/12"
+  },
+  "debian.testing": {
+    "snapshot": "20261212T143806Z"
+  },
+  "fedora.rawhide": {
+    "snapshot": "f46-$basearch-rawhide-20261212"
+  }
+}
