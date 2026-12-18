@@ -3,6 +3,7 @@
 
 """alpm repositories, pinned to the Arch Linux Archive."""
 
+load("//package:pins.bzl", "pin_key", "pinned_snapshot")
 load("//package:repository.bzl", "BASEARCH", "RepositoryPin", "declare_remote_repository")
 
 PACKAGE_SYSTEM = "@tine//package_system/pacman:package_system"
@@ -16,26 +17,29 @@ def pacman_remote_repository(
     repository: str | None = None,
     baseurl: str | None = None,
     archive_mirror: str | None = None,
-    archive_snapshot: str | None = None,
+    pin_group: str | None = None,
     **kwargs,
 ) -> None:
     """Declare an alpm repository, optionally pinned to an Arch Linux Archive day.
 
     A rolling mirror serves a database that changes under the committed pin, so only the archive's
-    dated trees keep a snapshot buildable.
+    dated trees keep a snapshot buildable. A repository with `archive_mirror` reads its day from the
+    catalog's pins.json under the key that `pin_key()` makes of `pin_group`, by default its name without
+    `.repository`.
     """
 
     # `arch.core.repository` serves `core.db`, unless the caller says otherwise.
     repository = repository or name.removesuffix(".repository").split(".")[-1]
-    if (archive_mirror == None) != (archive_snapshot == None):
-        fail("pacman_remote_repository requires archive_mirror and archive_snapshot together: {}".format(name))
     pin = None
     if archive_mirror != None:
+        group = pin_key(pin_group or name.removesuffix(".repository"))
+        archive_snapshot = pinned_snapshot(group)
         day = archive_snapshot.split("/")
         if len(day) != 3 or [len(part) for part in day] != [4, 2, 2] or not "".join(day).isdigit():
-            fail("archive_snapshot must be a YYYY/MM/DD archive day: {}".format(archive_snapshot))
+            fail("catalog//:pins.json pins {} to {!r}, which is not a YYYY/MM/DD archive day".format(group, archive_snapshot))
         pin = RepositoryPin(
             baseurl = "{}/{}/{}/os/{}".format(archive_mirror.rstrip("/"), archive_snapshot, repository, BASEARCH),
+            group = group,
             metadata = {
                 "archlinux.mirror": archive_mirror,
                 "archlinux.repository": repository,

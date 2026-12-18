@@ -7,6 +7,7 @@ load("//:settings.bzl", "SETTINGS")
 load("//box:defs.bzl", "box")
 load("//distribution:defs.bzl", "distribution")
 load("//package:manager.bzl", "package_manager")
+load("//package:pins.bzl", "has_pin", "pin_key")
 load("//package:release.bzl", "os_release")
 load("//package:repository.bzl", "repository_universe")
 load("//package_system/deb:rules.bzl", "ARCHIVE_MIRROR", "PACKAGE_SYSTEM", "deb_remote_repository")
@@ -117,7 +118,6 @@ def _release(
     architectures: list[str],
     signing_keys: dict[str, str],
     suite: str | None = None,
-    archive_snapshot: str | None = None,
     archive_mirror: str = ARCHIVE_MIRROR,
     repository_urls: dict[str, str] = {},
     package_set_overrides: dict[str, list[str]] = {},
@@ -144,8 +144,8 @@ def _release(
     unknown = [component for component in repository_urls if component not in _COMPONENTS]
     if unknown:
         fail("debian.release: unknown repository components {}".format(sorted(unknown)))
-    if (archive_snapshot == None) == (not repository_urls):
-        fail("debian.release: takes archive_snapshot or repository_urls, not both or neither: {}".format(name))
+    if repository_urls and has_pin(pin_key(name)):
+        fail("debian.release: catalog//:pins.json pins {}, but it takes repository_urls".format(name))
     if repository_urls and sorted(repository_urls) != sorted(_COMPONENTS):
         fail(
             "debian.release: repository_urls must cover every component {}: {}".format(
@@ -161,8 +161,8 @@ def _release(
             component = component,
             architectures = architectures,
             baseurl = repository_urls.get(component),
-            archive_mirror = archive_mirror if archive_snapshot else None,
-            archive_snapshot = archive_snapshot,
+            archive_mirror = None if repository_urls else archive_mirror,
+            pin_group = name,
             signing_keys = signing_keys,
         )
 

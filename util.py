@@ -381,24 +381,24 @@ def package_directory(package: str) -> Path:
     return Path(buck_output("audit", "cell", cell, "--paths-only")) / path
 
 
-def _record_paths(directory: Path, pathspec: str, how: list[str], message: str | None) -> bool:
+def _record_paths(directory: Path, pathspecs: list[str], how: list[str], message: str | None) -> bool:
     git = ["git", "-C", str(directory)]
     status = subprocess.run(
-        [*git, "status", "--porcelain", "--", pathspec], check=True, capture_output=True, encoding="utf-8"
+        [*git, "status", "--porcelain", "--", *pathspecs], check=True, capture_output=True, encoding="utf-8"
     )
     if not status.stdout:
         return False
-    subprocess.run([*git, "add", "--", pathspec], check=True)
-    subprocess.run([*git, "commit", *how, "--", pathspec], input=message, encoding="utf-8", check=True)
+    subprocess.run([*git, "add", "--", *pathspecs], check=True)
+    subprocess.run([*git, "commit", *how, "--", *pathspecs], input=message, encoding="utf-8", check=True)
     return True
 
 
-def commit_paths(directory: Path, pathspec: str, subject: str) -> bool:
-    """Commit `pathspec` under `directory` if it changed, returning whether it did.
+def commit_paths(directory: Path, pathspecs: list[str], subject: str) -> bool:
+    """Commit `pathspecs`, relative to `directory`, if they changed, returning whether they did.
 
     If there are no changes, no commits are made. These are mechanical, so they are not signed off.
     """
-    return _record_paths(directory, pathspec, ["--file=-"], f"{subject}\n")
+    return _record_paths(directory, pathspecs, ["--file=-"], f"{subject}\n")
 
 
 def amend_paths(directory: Path, pathspec: str) -> bool:
@@ -407,4 +407,4 @@ def amend_paths(directory: Path, pathspec: str) -> bool:
     For a change that is only meaningful as part of the commit that caused it. That commit keeps
     its message and everything else it already holds.
     """
-    return _record_paths(directory, pathspec, ["--amend", "--no-edit"], None)
+    return _record_paths(directory, [pathspec], ["--amend", "--no-edit"], None)

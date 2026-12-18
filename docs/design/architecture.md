@@ -395,18 +395,18 @@ when its authored policy, resolver box, or pinned repository inputs change.
 phases. Pass another package of repositories and boxes after `--`, for example
 `tine buck run tine//tools:refresh-catalog -- my_project//boxes`:
 
-0. With `--advance`, advance every repository pinned to a mirror that publishes snapshots, by rewriting
-   the pin in the declaration. A remote repository rule owns its own pin arguments and carries them as metadata under a
-   namespace it owns, so a package system joins this phase by declaring a pin. How the newest snapshot is
-   found is the mirror's business: one enumerates its snapshots through a gateway, while another publishes
-   a tree per day and exposes no index at all, but does record when it last finished one, which is the
-   only thing distinguishing a complete day from a half-written one. Repositories sharing one pin
-   advance together, because a release's repositories are only guaranteed to solve together when they come
-   from the same snapshot, and a pin never moves backwards. A release macro forwards its own pin arguments
-   to the repositories it owns, and overriding a release's mirrors is all or nothing for the same reason.
-   Advancing is scoped to the repositories the same run is about to re-snapshot: a base URL from one
-   snapshot composing package locations pinned in another builds nothing. `verify-catalog` skips this
-   phase and checks the committed pins.
+0. With `--advance`, advance every repository pinned to a mirror that publishes snapshots, by rewriting its
+   pin in the `pins.json` of the catalog cell, where every pinned repository reads its snapshot under its pin
+   group. A remote repository rule records its pin in metadata under a namespace it owns, so a package system
+   joins this phase by declaring a pin. How the newest snapshot is found is the mirror's business: one
+   enumerates its snapshots through a gateway, while another publishes a tree per day and exposes no index at
+   all, but does record when it last finished one, which is the only thing distinguishing a complete day from
+   a half-written one. Repositories of one pin group advance together, because a release's repositories are
+   only guaranteed to solve together when they come from the same snapshot, and a pin never moves backwards.
+   A release macro makes its name the pin group of the repositories it owns, and overriding a release's
+   mirrors is all or nothing for the same reason. Advancing is scoped to the repositories the same run is
+   about to re-snapshot: a base URL from one snapshot composing package locations pinned in another builds
+   nothing. `verify-catalog` skips this phase and checks the committed pins.
 1. Fetch every signing key the selected repositories declare and the catalog does not hold yet, on the
    host. `verify-catalog` reports a missing one.
 2. Run every remote repository's `[snapshot.<architecture>]` sub-target on the host, once per architecture
@@ -459,10 +459,10 @@ that availability can be supplied independently without changing the solve.
 `verify-catalog` performs the same generation and fails when committed JSON differs. Repository snapshots
 are ordinary Buck source inputs, so changes invalidate only consumers of the changed data.
 
-The catalog tool asks Buck for the targets carrying each role's label, so a package system joins the
-snapshot and resolve phases by labelling its repositories rather than by being named in the tool.
-Advancing a pin is not there yet: the tool holds a table mapping each system's repository label to the
-pin attribute it rewrites and to the function that asks that mirror for its newest snapshot.
+The catalog tool asks Buck for the targets carrying each role's label, so a package system joins the snapshot
+and resolve phases by labelling its repositories rather than by being named in the tool. Advancing a pin is
+not there yet: the tool holds a table mapping each system's repository label to the metadata namespace of its
+pin and to the function that asks that mirror for its newest snapshot.
 
 A remote repository declaration derives its optional snapshot by stripping `.repository` from the target name
 and looking under `snapshot/repo/`. This lets a new repository target analyze before its first refresh;
@@ -757,13 +757,13 @@ materializations with the same box, package system, and ordered package director
 The first implementation of `PackageSystemInfo` covers the RPM family. Everything below is confined to its
 drivers under `package_system/rpm/` and to the catalog policy that selects them.
 
-libdnf5 resolves and rpm installs. A repository's build metadata is a filtered `repomd.xml` plus the
-primary, filelists, and group streams libdnf5 needs, each named by its own checksum, so a snapshot pins
-content rather than bytes and drops the streams nothing will read. Parsing it is expensive enough that the
-planner reuses it across solves: the `make-cache` verb prebuilds one cache per configured repository, which
-is why this system leaves `solver_cache` at its default. Packages end in `.rpm` and the database lives at
-the usr-merged `/usr/lib/sysimage/rpm`. A repository pinned with `rpm.remote_repository()`'s
-`rpmrepo_mirror`/`rpmrepo_snapshot` carries that pin as `rpmrepo.*` metadata and advances to the newest
+libdnf5 resolves and rpm installs. A repository's build metadata is a filtered `repomd.xml` plus the primary,
+filelists, and group streams libdnf5 needs, each named by its own checksum, so a snapshot pins content rather
+than bytes and drops the streams nothing will read. Parsing it is expensive enough that the planner reuses it
+across solves: the `make-cache` verb prebuilds one cache per configured repository, which is why this system
+leaves `solver_cache` at its default. Packages end in `.rpm` and the database lives at the usr-merged
+`/usr/lib/sysimage/rpm`. A repository pinned with `rpm.remote_repository()`'s `rpmrepo_mirror` reads its
+snapshot from the catalog's `pins.json`, records that pin in `rpmrepo.*` metadata and advances to the newest
 snapshot its gateway enumerates.
 
 `rpmkeys` verifies package signatures. The `keyring` driver imports a repository's declared key files into
@@ -911,12 +911,11 @@ containing a separator, so the `<directory>/<file>` location convention that map
 package back to its input directory cannot be a path here: `index.py` encodes the directory in the
 file name instead, and `plan.py` decodes it.
 
-A repository database carries no checksum of its own and no content-addressed name, so its snapshot
-pins the bytes the refresh saw. That is what makes the Arch Linux Archive's dated trees the usable
-mirror and an ordinary rolling one unusable: `pacman.remote_repository()`'s
-`archive_mirror`/`archive_snapshot` pin, carried as `archlinux.*` metadata, names a day, and since
-the archive publishes a tree per day rather than an index to enumerate, the refresh reads the marker
-recording when it last finished one.
+A repository database carries no checksum of its own and no content-addressed name, so its snapshot pins the
+bytes the refresh saw. That is what makes the Arch Linux Archive's dated trees the usable mirror and an
+ordinary rolling one unusable: `pacman.remote_repository()`'s `archive_mirror` pin, read from the catalog's
+`pins.json` and recorded in `archlinux.*` metadata, names a day, and since the archive publishes a tree per
+day rather than an index to enumerate, the refresh reads the marker recording when it last finished one.
 
 Installation runs hooks and install scriptlets as they would run on a real system. Documentation and
 language filtering map onto `NoExtract`, which is where pacman expresses them. The architecture is

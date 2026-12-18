@@ -11,11 +11,12 @@ against the dev box's gpg, and a failed refresh's rollback against a scratch che
 
 import base64
 import contextlib
+import json
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from typing import override
+from typing import cast, override
 from unittest import mock
 
 import catalog
@@ -27,7 +28,9 @@ MIRROR = "https://mirror.test/v2/mirror/public/t9"
 SERVED: dict[tuple[str, str], str] = {}
 
 
-def pin(snapshot: str, name: str = "test.rolling", **snapshots: str) -> catalog.Pin:
+def pin(
+    snapshot: str, name: str = "test.rolling", group: str = "test.rolling", **snapshots: str
+) -> catalog.Pin:
     """A repository's pin as `_pinned_repositories` reads it, serving `snapshots` per architecture."""
     target = f"catalog//:{name}.repository"
     for architecture, served in snapshots.items():
@@ -35,6 +38,7 @@ def pin(snapshot: str, name: str = "test.rolling", **snapshots: str) -> catalog.
     return catalog.Pin(
         target=target,
         mirror=MIRROR,
+        group=group,
         snapshot=snapshot,
         architectures=tuple(snapshots),
     )
@@ -84,6 +88,72 @@ class TestCheckout(unittest.TestCase):
             with self.assertRaises(OSError):
                 checkout.restore()
             self.assertEqual(kept.read_text(), "old\n")
+
+
+class Advance(unittest.TestCase):
+    def advance(
+        self, pins: dict[str, str], repositories: list[catalog.Pin], selected: set[str], tracked: bool = True
+    ) -> dict[str, str]:
+        """Run _advance() on a pins.json with the snapshots in `pins`, and return the snapshots it wrote.
+
+        The stubbed mirror offers 2026/12/17 as the newest snapshot of every group.
+
+        `tracked` says whether git reports the pins.json as part of the project's repository.
+        """
+
+        def git(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            # The project and the pins.json share a top level. check-ignore reports the pins.json as
+            # ignored when it isn't part of the repository.
+            succeeds = command[1] == "rev-parse" or (command[1] == "check-ignore" and not tracked)
+            return subprocess.CompletedProcess(command, 0 if succeeds else 1, "/project\n")
+
+        with (
+            tempfile.TemporaryDirectory() as scratch,
+            mock.patch.object(catalog.subprocess, "run", side_effect=git),
+        ):
+            pin_file = Path(scratch) / "pins.json"
+            data = {key: {"snapshot": snapshot} for key, snapshot in pins.items()}
+            pin_file.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+            catalog._advance(catalog._Checkout(), repositories, selected, lambda _: "2026/12/17", pin_file)
+            written = cast(dict[str, dict[str, str]], json.loads(pin_file.read_text()))
+            return {key: pin["snapshot"] for key, pin in written.items()}
+
+    def test_moves_each_group_by_its_key(self) -> None:
+        # _advance() must move the pin of every group whose repositories are all selected, keyed by the
+        # group in pins.json. Two groups on the same snapshot have one pin each, so only the group whose
+        # repositories are all selected moves.
+        repositories = [
+            pin("2026/12/12", name="a.rolling.core", group="a.rolling"),
+            pin("2026/12/12", name="a.rolling.extra", group="a.rolling"),
+            pin("2026/12/12", name="b.rolling.core", group="b.rolling"),
+        ]
+        selected = {"catalog//:a.rolling.core.repository", "catalog//:a.rolling.extra.repository"}
+        pins = self.advance({"a.rolling": "2026/12/12", "b.rolling": "2026/12/12"}, repositories, selected)
+        self.assertEqual(pins, {"a.rolling": "2026/12/17", "b.rolling": "2026/12/12"})
+
+    def test_leaves_a_group_that_the_refresh_covers_only_in_part(self) -> None:
+        # A group with a repository outside the selection must keep its pin, because moving the pin moves
+        # every repository of the group, and the refresh would not re-snapshot the one outside it.
+        repositories = [
+            pin("2026/12/12", name="a.rolling.core", group="a.rolling"),
+            pin("2026/12/12", name="a.rolling.extra", group="a.rolling"),
+        ]
+        pins = self.advance(
+            {"a.rolling": "2026/12/12"}, repositories, {"catalog//:a.rolling.core.repository"}
+        )
+        self.assertEqual(pins, {"a.rolling": "2026/12/12"})
+
+    def test_refuses_a_pins_json_that_the_repository_does_not_track(self) -> None:
+        # A project that uses tine's catalog reads the pins.json of its tine checkout, which its repository
+        # doesn't track. _advance() must fail rather than move a pin in that file.
+        repositories = [pin("2026/12/12", name="a.rolling.core", group="a.rolling")]
+        with self.assertRaises(SystemExit):
+            self.advance(
+                {"a.rolling": "2026/12/12"},
+                repositories,
+                {"catalog//:a.rolling.core.repository"},
+                tracked=False,
+            )
 
 
 class TestArmor(unittest.TestCase):

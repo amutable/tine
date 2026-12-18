@@ -695,6 +695,9 @@ def remote_repository_base(
 RepositoryPin = record(
     # BASEARCH template URL of the pinned snapshot
     baseurl = field(str),
+    # The key of the snapshot in the catalog's pins.json, from pin_key(). Repositories of one group move
+    # together.
+    group = field(str),
     # What refresh-catalog reads back to advance the pin, under the namespace its system owns.
     metadata = field(dict[str, str]),
     # When the pinned snapshot was published, ISO 8601 in UTC, for a verifier to judge key expiry
@@ -719,8 +722,8 @@ def declare_remote_repository(
 
     A repository is named either by a plain `baseurl` or by a pin. The latter composes the base URL from
     a mirror publishing immutable snapshots and records what refresh-catalog advances. Only a mirror
-    whose metadata never changes keeps a committed snapshot buildable, so the pin belongs on the
-    declaration a catalog writes and releases forward their own pin arguments to it. Either URL can
+    whose metadata never changes keeps a committed snapshot buildable. The repository reads the pin from
+    the catalog's pins.json, and refresh-catalog moves it there. Either URL can
     contain the BASEARCH placeholder. Without it, the same URL serves every architecture: OBS serves them
     all from a single index, Debian names each in an index path of its snapshot spec.
 
@@ -754,7 +757,7 @@ def declare_remote_repository(
         box_locks = architecture.select({arch: glob([box_lock_path("*", arch)]) for arch in architectures}),
         pinned_at = pin.pinned_at if pin != None else None,
         labels = ["tine:remote-repository", label] + labels,
-        metadata = pin.metadata if pin != None else {},
+        metadata = pin.metadata | {"tine.pin": pin.group} if pin != None else {},
         package_system = package_system,
         signing_key_files = glob([SIGNING_KEY_DIRECTORY + "/" + fingerprint + SIGNING_KEY_SUFFIX for fingerprint in signing_keys]),
         signing_keys = signing_keys,
