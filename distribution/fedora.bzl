@@ -8,6 +8,7 @@ load("//box:defs.bzl", "box")
 load("//distribution:defs.bzl", "distribution")
 load("//package:buildroot.bzl", "buildroot")
 load("//package:manager.bzl", "package_manager")
+load("//package:pins.bzl", "has_pin", "pin_key")
 load("//package:release.bzl", "os_release")
 load("//package:repository.bzl", "repository_universe")
 load("//package_system/rpm:rules.bzl", "PACKAGE_SYSTEM", "rpm_remote_repository")
@@ -98,7 +99,6 @@ def _release(
     signing_keys: dict[str, str],
     baseurl: str | None = None,
     rpmrepo_mirror: str | None = None,
-    rpmrepo_snapshot: str | None = None,
     package_set_overrides: dict[str, list[str]] = {},
     additional_repositories: list[str] = [],
     repository_priorities: dict[str, int] = {},
@@ -111,6 +111,8 @@ def _release(
     have multiple active trusted keys.
     """
     _check_name(name, "fedora", version)
+    if rpmrepo_mirror == None and has_pin(pin_key(name)):
+        fail("fedora.release: catalog//:pins.json pins {}, but it takes no rpmrepo_mirror".format(name))
     if rpmrepo_mirror == None and baseurl == None:
         if version == "rawhide":
             baseurl = "https://dl.fedoraproject.org/pub/fedora/linux/development/rawhide/Everything/$basearch/os/"
@@ -122,7 +124,7 @@ def _release(
         architectures = architectures,
         baseurl = baseurl,
         rpmrepo_mirror = rpmrepo_mirror,
-        rpmrepo_snapshot = rpmrepo_snapshot,
+        pin_group = name,
         signing_keys = signing_keys,
     )
     repository_universe(

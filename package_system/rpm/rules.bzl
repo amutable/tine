@@ -9,6 +9,7 @@ load("//distribution:defs.bzl", "distribution")
 load("//package:build.bzl", "PACKAGE_BUILD_ATTRS", "package_build", "package_build_source")
 load("//package:buildroot.bzl", "BuildrootInfo", "package_buildroot", "recipe_snapshot")
 load("//package:packaging.bzl", "pinned_packaging")
+load("//package:pins.bzl", "pin_key", "pinned_snapshot")
 load("//package:repository.bzl", "RepositoryPin", "declare_remote_repository")
 load("//package:system.bzl", "PackageSystemInfo")
 load("//project:source.bzl", "SourceTreeInfo")
@@ -20,17 +21,22 @@ def rpm_remote_repository(
     architectures: list[str],
     baseurl: str | None = None,
     rpmrepo_mirror: str | None = None,
-    rpmrepo_snapshot: str | None = None,
+    pin_group: str | None = None,
     **kwargs,
 ) -> None:
-    """Declare an RPM repository, optionally pinned to an rpmrepo compose snapshot."""
-    if (rpmrepo_mirror == None) != (rpmrepo_snapshot == None):
-        fail("rpm_remote_repository requires rpmrepo_mirror and rpmrepo_snapshot together: {}".format(name))
+    """Declare an RPM repository, optionally pinned to an rpmrepo compose snapshot.
+
+    A repository with `rpmrepo_mirror` reads its snapshot from the catalog's pins.json under the key that
+    `pin_key()` makes of `pin_group`, by default its name without `.repository`.
+    """
     pin = None
     if rpmrepo_mirror != None:
+        group = pin_key(pin_group or name.removesuffix(".repository"))
+        snapshot = pinned_snapshot(group)
         pin = RepositoryPin(
-            baseurl = rpmrepo_mirror.rstrip("/") + "/" + rpmrepo_snapshot,
-            metadata = {"rpmrepo.mirror": rpmrepo_mirror, "rpmrepo.snapshot": rpmrepo_snapshot},
+            baseurl = rpmrepo_mirror.rstrip("/") + "/" + snapshot,
+            group = group,
+            metadata = {"rpmrepo.mirror": rpmrepo_mirror, "rpmrepo.snapshot": snapshot},
         )
     declare_remote_repository(
         name = name,

@@ -54,12 +54,12 @@ Every one of them is pinned to a mirror that publishes immutable snapshots, whic
 have to be buildable from a committed pin at all.
 
 Each release consists of targets named `<family>.<release>.<role>`, for example
-`catalog//:fedora.rawhide.package-manager` or `catalog//:arch.rolling.release`. The pins live
-as committed snapshots under [`catalog/snapshot/`](../catalog/snapshot/): repository metadata in
-`snapshot/repo/*.<architecture>.json` and frozen box transactions in
-`snapshot/box/*.<architecture>.json`. Normal builds therefore never touch the network;
-`refresh-catalog --advance` (below) advances the pins. The naming scheme and the pinning mechanism are
-described in [architecture.md](../design/architecture.md).
+`catalog//:fedora.rawhide.package-manager` or `catalog//:arch.rolling.release`. The snapshot of each release
+is pinned in the catalog's `pins.json`, keyed by the release name. What refresh derives from the pins is
+committed under [`catalog/snapshot/`](../catalog/snapshot/): repository metadata in
+`snapshot/repo/*.<architecture>.json` and frozen box transactions in `snapshot/box/*.<architecture>.json`.
+Normal builds therefore never touch the network; `refresh-catalog --advance` (below) advances the pins. The
+naming scheme and the pinning mechanism are described in [architecture.md](../design/architecture.md).
 
 A project can declare its own catalog with the same macros. Point the `catalog` cell at its directory in
 `tine.toml`:
@@ -74,6 +74,25 @@ catalog = "catalog"
 Every `catalog//` label then resolves to the project's catalog, including the labels in tine's own
 targets, and the build does not use tine's catalog. If `tine.toml` declares no `catalog` cell, `bin/tine`
 points the cell at tine's catalog.
+
+Every pinned repository reads its snapshot from `pins.json` in the root of the catalog cell, so the catalog's
+`BUCK` file names no snapshot. The repositories of a release read the pin keyed by the release name. A
+repository declared on its own reads the pin keyed by its `pin_group`, by default its name without
+`.repository`. Outside the root package of the catalog cell, the key starts with the package, such as
+`root//boxes:extra`, because `refresh-catalog --advance` moves a pin only together with every repository that
+reads it. Only a project with its own catalog cell can declare pinned repositories. A project without one
+reads the `pins.json` of tine's catalog, and `refresh-catalog --advance` refuses to write that file. The
+file has to exist, `{}` when nothing is pinned. Each pin is an object with the snapshot in `snapshot`:
+
+```json
+{
+  "arch.rolling": {
+    "snapshot": "2026/12/12"
+  }
+}
+```
+
+`refresh-catalog --advance` moves the pins in that file.
 
 tine's own boxes, such as its tools and the box that generates signing keys, build from the catalog's default
 release. A release has boxes only for the architectures it serves, so its images build only on a host of one

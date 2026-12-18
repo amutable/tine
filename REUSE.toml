@@ -7,6 +7,7 @@ path = [
     ".github/workflows/bump.yml",
     ".github/workflows/refresh-catalog.yml",
     ".zed/settings.json",
+    "catalog/pins.json",
     "examples/image-go-project/hello/.go-version",
     "examples/image-go-project/nodeps/message.txt",
     "examples/image/expected.json",

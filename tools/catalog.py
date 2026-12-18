@@ -3,10 +3,11 @@
 
 """Refresh pure catalog snapshots, then resolve box transactions against those pins.
 
-With `--advance`, repositories pinned to a mirror that publishes snapshots first advance their
-declaration to the newest one: an rpmrepo gateway enumerates them, the Arch Linux Archive publishes
-a tree per day and records when it last finished one, and the Debian archive lists every timestamp
-it holds. Repositories sharing one pin advance together, and rolling back means editing the pin.
+With `--advance`, repositories pinned to a mirror that publishes snapshots first advance their pin in
+the catalog's pins.json to the newest snapshot: an rpmrepo gateway enumerates them, the Arch Linux
+Archive publishes a tree per day and records when it last finished one, and the Debian archive lists
+every timestamp it holds. Repositories of one pin group advance together, and rolling back means
+editing the pin.
 A go.releases snapshot pins one Go release per minor version. An advance snapshots the newest patch
 release of every minor version from Go 1.21 on that go.dev lists.
 
@@ -57,6 +58,10 @@ PACMAN_REMOTE_REPOSITORY_LABEL = "tine:pacman-remote-repository"
 DEB_REMOTE_REPOSITORY_LABEL = "tine:deb-remote-repository"
 # Keep in sync with _GO_RELEASES_LABEL in go/rules.bzl.
 GO_RELEASES_LABEL = "tine:go-releases"
+# Keep in sync with package/pins.bzl, which reads the file, and with declare_remote_repository in
+# package/repository.bzl, which records the key of a repository's pin in its metadata.
+PINS = "pins.json"
+PIN_GROUP = "tine.pin"
 
 # Keep in sync with SIGNING_KEY_DIRECTORY/SIGNING_KEY_SUFFIX in package/repository.bzl.
 SIGNING_KEY_DIRECTORY = Path("snapshot/key")
@@ -149,7 +154,9 @@ class Pin:
 
     target: str
     mirror: str
-    # Exactly as the catalog writes it, `$basearch` included.
+    # The key of the pin in pins.json, shared by every repository of one pin group.
+    group: str
+    # Exactly as pins.json contains it, `$basearch` included.
     snapshot: str
     # What the mirror serves, and so what the pin names one snapshot of each.
     architectures: tuple[str, ...]
@@ -181,6 +188,7 @@ def _pinned_repositories(catalog: str, label: str, prefix: str) -> list[Pin]:
                 Pin(
                     target=target,
                     mirror=pin["mirror"],
+                    group=metadata[PIN_GROUP],
                     snapshot=pin["snapshot"],
                     architectures=tuple(attributes["architectures"]),
                 )
@@ -234,17 +242,25 @@ def _served_architectures(repositories: list[str]) -> dict[str, tuple[str, ...]]
     }
 
 
-def _rewrite_pin(checkout: _Checkout, declaration: Path, attribute: str, current: str, wanted: str) -> None:
-    """Repoint every declaration carrying one pin at its successor.
-
-    Every occurrence moves, which is why only a whole pin group is ever advanced: repositories
-    written from one literal cannot be moved apart by rewriting it.
-    """
-    pin = f'{attribute} = "{current}"'
-    content = declaration.read_text(encoding="utf-8")
-    if pin not in content:
-        fail(f"catalog: expected {pin!r} in {declaration}")
-    checkout.write(declaration, content.replace(pin, f'{attribute} = "{wanted}"'))
+def _write_pin(checkout: _Checkout, pin_file: Path, key: str, field: str, value: object) -> None:
+    # A project that uses tine's catalog reads the pins.json of its tine checkout. The tine checkout is a
+    # separate git repository, or the project's git repository ignores it. A commit of the project can't
+    # record a change to that pins.json. The project gets newer pins of tine's catalog by bumping its tine
+    # version.
+    toplevel = ["git", "rev-parse", "--show-toplevel"]
+    project = subprocess.run(toplevel, check=True, capture_output=True, encoding="utf-8").stdout
+    owner = subprocess.run(
+        toplevel, cwd=pin_file.parent, check=True, capture_output=True, encoding="utf-8"
+    ).stdout
+    ignored = subprocess.run(["git", "check-ignore", "--quiet", "--", str(pin_file)]).returncode == 0
+    if owner != project or ignored:
+        fail(
+            f"catalog: {pin_file} isn't part of the repository of {Path.cwd()}; bump tine for newer pins "
+            "of its catalog, or declare a catalog cell in tine.toml to pin the project's own targets"
+        )
+    data = json.loads(pin_file.read_text(encoding="utf-8"))
+    data.setdefault(key, {})[field] = value
+    checkout.write(pin_file, json.dumps(data, indent=2, sort_keys=True) + "\n")
 
 
 def _advance(
@@ -252,44 +268,29 @@ def _advance(
     repositories: list[Pin],
     selected: set[str],
     newest: Callable[[list[Pin]], str],
-    declaration: Path,
-    attribute: str,
+    pin_file: Path,
 ) -> int:
-    """Advance each distinct pin once, so repositories sharing one stay on one snapshot; how many moved."""
+    """Advance each pin group once, so its repositories stay on one snapshot; how many moved."""
     groups: dict[str, list[Pin]] = {}
     for pin in repositories:
-        groups.setdefault(pin.snapshot, []).append(pin)
+        groups.setdefault(pin.group, []).append(pin)
 
-    advances = {}
-    for current, pins in sorted(groups.items()):
-        # Grouping is over the whole catalog, not the selection, because rewriting the literal
-        # moves every repository written from it. A group the caller is not about to re-snapshot
-        # in full therefore has to stay where it is.
+    advanced = 0
+    for group, pins in sorted(groups.items()):
+        # Grouping is over the whole catalog, not the selection, because moving a group's pin moves
+        # every repository of the group. A group the caller is not about to re-snapshot in full
+        # therefore has to stay where it is.
         names = ", ".join(pin.name for pin in pins)
+        current = pins[0].snapshot
         if not {pin.target for pin in pins} <= selected:
             print(f"==> leaving {names} on {current} (outside this refresh)", file=sys.stderr)
             continue
         wanted = newest(pins)
         if wanted != current:
-            advances[current] = (wanted, names)
-
-    # Landing on a literal another group holds, or is about to, merges the two: from then on one
-    # rewrite moves both and neither can advance alone again. Refuse before rewriting anything, so
-    # a deliberately lagging release is never silently collapsed into its sibling and no advance is
-    # left half applied.
-    for current, (wanted, names) in advances.items():
-        others = set(groups) - {current}
-        others.update(planned for other, (planned, _) in advances.items() if other != current)
-        if wanted in others:
-            fail(
-                f"catalog: {names} would advance onto {wanted!r}, which {attribute} pins "
-                "elsewhere; refresh those together"
-            )
-
-    for current, (wanted, names) in advances.items():
-        print(f"==> advancing {names} to {wanted} (from {current})", file=sys.stderr)
-        _rewrite_pin(checkout, declaration, attribute, current, wanted)
-    return len(advances)
+            print(f"==> advancing {names} to {wanted} (from {current})", file=sys.stderr)
+            _write_pin(checkout, pin_file, group, "snapshot", wanted)
+            advanced += 1
+    return advanced
 
 
 def _series(snapshot: str) -> str:
@@ -328,7 +329,7 @@ def _newest_rpmrepo_snapshot(pins: list[Pin]) -> str:
         for pin in pins
         for architecture in pin.architectures
     }
-    # A group shares its snapshot literal, so any member's series is the series of all of them.
+    # A group shares its pin, so any member's series is the series of all of them.
     wanted = {f"{_series(pins[0].snapshot)}-{_datestamp(offer)}" for offer in offers.values()}
     if len(wanted) != 1:
         detail = ", ".join(f"{who} offers {offer}" for who, offer in sorted(offers.items()))
@@ -405,30 +406,30 @@ def _newest_debian_snapshot(pins: list[Pin]) -> str:
     return max(with_retries("archive: timestamps", timestamps), pin.snapshot)
 
 
-def _advance_snapshots(checkout: _Checkout, catalog: str, catalog_dir: Path, selected: list[str]) -> None:
+def _advance_snapshots(checkout: _Checkout, catalog: str, selected: list[str], pin_file: Path) -> int:
     """Advance the selected mirror-pinned repositories to the newest snapshot their mirror offers.
 
     Advancing a pin without re-snapshotting the repository it belongs to would leave a base URL
     from one day composing package locations from another, so this stays inside the selection the
-    caller is about to snapshot.
+    caller is about to snapshot. Returns how many pins moved.
     """
     if not selected:
-        return
-    declaration = catalog_dir / "BUCK"
+        return 0
     wanted = set(selected)
     advanced = 0
-    for label, prefix, attribute, newest in (
-        (RPM_REMOTE_REPOSITORY_LABEL, "rpmrepo", "rpmrepo_snapshot", _newest_rpmrepo_snapshot),
-        (PACMAN_REMOTE_REPOSITORY_LABEL, "archlinux", "archive_snapshot", _newest_archive_snapshot),
-        (DEB_REMOTE_REPOSITORY_LABEL, "debian", "archive_snapshot", _newest_debian_snapshot),
+    for label, prefix, newest in (
+        (RPM_REMOTE_REPOSITORY_LABEL, "rpmrepo", _newest_rpmrepo_snapshot),
+        (PACMAN_REMOTE_REPOSITORY_LABEL, "archlinux", _newest_archive_snapshot),
+        (DEB_REMOTE_REPOSITORY_LABEL, "debian", _newest_debian_snapshot),
     ):
         pinned = _pinned_repositories(catalog, label, prefix)
-        advanced += _advance(checkout, pinned, wanted, newest, declaration, attribute)
+        advanced += _advance(checkout, pinned, wanted, newest, pin_file)
     if not advanced:
         # Asked for and not done is worth a line: every selected pin is either newest already or
         # shared with a repository outside the selection. The go.releases snapshot driver reports its
         # own advances.
         print("==> no repository pin advanced", file=sys.stderr)
+    return advanced
 
 
 def _declared_signing_keys(repositories: list[str]) -> dict[str, str]:
@@ -601,13 +602,15 @@ def _regenerate(
         yield catalog_dir / _box_lock_path(target), _resolve(target)
 
 
-def _commit(catalog_dir: Path) -> None:
+def _commit(catalog_dir: Path, pin_file: Path | None) -> None:
     """Commit the refreshed catalog, pins, keys and snapshots alike.
 
-    Scoped to the catalog directory rather than the files just written: advancing a pin rewrites
-    the declaration too, and a repository snapshotted for the first time is not tracked yet.
+    Scoped to the catalog directory rather than the files just written, because a repository
+    snapshotted for the first time is not tracked yet. The pins.json of the catalog cell is outside
+    that directory when the refresh covers another package.
     """
-    if not commit_paths(catalog_dir, ".", "catalog: Refresh pinned snapshots and box locks"):
+    paths = ["."] + ([str(pin_file.relative_to(catalog_dir, walk_up=True))] if pin_file is not None else [])
+    if not commit_paths(catalog_dir, paths, "catalog: Refresh pinned snapshots and box locks"):
         print("==> the catalog is already up to date, nothing to commit", file=sys.stderr)
 
 
@@ -679,9 +682,13 @@ def main(argv: list[str] | None = None) -> None:
         regenerated = _regenerate(catalog_dir, snapshots, resolves, go_releases, args.advance)
         if not args.verify:
             checkout = _Checkout()
+            # Every pinned target reads its pin from the catalog cell's pins.json, wherever the target is
+            # declared.
+            pin_file = package_directory(DEFAULT_CATALOG) / PINS
+            moved = 0
             try:
                 if args.advance:
-                    _advance_snapshots(checkout, catalog, catalog_dir, snapshots)
+                    moved = _advance_snapshots(checkout, catalog, snapshots, pin_file)
                 for path, content in regenerated:
                     checkout.write(path, content)
             except BaseException:
@@ -689,7 +696,7 @@ def main(argv: list[str] | None = None) -> None:
                 checkout.restore()
                 raise
             if args.commit:
-                _commit(catalog_dir)
+                _commit(catalog_dir, pin_file if moved else None)
             return
 
         print("==> verifying the committed catalog matches", file=sys.stderr)
