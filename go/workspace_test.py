@@ -264,8 +264,7 @@ class TestResolveWorkspace(unittest.TestCase):
         self.assertEqual(
             str(caught.exception),
             "tine: go_package kubernetes: .go-version names go1.25.11, which is newer than go1.25.10 that "
-            "its go.releases toolchain declares; advance the go.releases target with "
-            "`tine buck run tine//tools:refresh-catalog -- --go --advance`",
+            "its go.releases toolchain declares; advance the go.releases target with `tine update`",
         )
 
     def test_rejects_a_minor_version_without_a_declared_release(self) -> None:

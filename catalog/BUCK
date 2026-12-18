@@ -5,7 +5,7 @@
 
 # Generated data lives under `snapshot/{repo,box,key,go}/`, named by target without its type suffix, and
 # by architecture where it differs per architecture.
-# Boxes with a resolver can derive their transaction during the build; refresh the catalog to freeze
+# Boxes with a resolver can derive their transaction during the build; run `tine lock` to freeze
 # one as a retained lock. Signing keys are fetched once, when a repository first declares them.
 
 load("@tine//distribution:arch.bzl", "arch")
@@ -25,8 +25,8 @@ _ARCH_ARCHITECTURES = ["x86_64"]
 # One repository serves every architecture in this list, and each architecture gets its own snapshot.
 _DEBIAN_ARCHITECTURES = ["x86_64", "arm64"]
 
-# The snapshot of every pinned release is in pins.json, keyed by the release name. refresh-catalog --advance
-# moves each pin to the newest snapshot its mirror offers.
+# The snapshot of every pinned release is in pins.json, keyed by the release name. `tine update` moves each
+# pin to the newest snapshot its mirror offers.
 
 # A dated koji compose, fetched through distro-snapshot: koji deletes a compose after two weeks, and
 # the proxy keeps every file it served until nobody requested it for five months.
@@ -59,8 +59,8 @@ debian.release(
 )
 
 # A go_package whose toolchain is go.releases builds with the release of the minor version that the
-# project's .go-version names. refresh-catalog --advance pins the newest patch release of every minor
-# version from Go 1.21 on in pins.json.
+# project's .go-version names. `tine update` pins the newest patch release of every minor version from
+# Go 1.21 on in pins.json.
 go.releases(
     name = "go.releases",
     visibility = ["PUBLIC"],

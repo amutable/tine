@@ -26,7 +26,7 @@ steps:
   {configure.CREDENTIALS}
   - run: bin/tine help
   - uses: ./.github/actions/gh-runner-setup
-  - run: bin/tine github pull-request --command 'bin/tine bump --all --commit'
+  - run: bin/tine github update
 """
 # CONFIG is the tine.toml of a project in the repository acme/os.
 CONFIG = '[github]\nrepository = "acme/os"\n[buckconfig.cells]\nroot = "."\ntine = "tine"\n'
@@ -38,7 +38,7 @@ steps:
   - uses: actions/checkout
   - run: bin/tine help
   - uses: ./tine/.github/actions/gh-runner-setup
-  - run: bin/tine github pull-request --command 'bin/tine bump --all --commit'
+  - run: bin/tine github update
 """
 )
 FIRMWARE = "https://github.com/acme/firmware"
@@ -196,8 +196,7 @@ class ProjectTest(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.cell = self.root / "tine"
         self.sources = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for name in configure.NAMES:
-            (self.sources / f"{name}.yml").write_text(WORKFLOW)
+        (self.sources / f"{configure.NAME}.yml").write_text(WORKFLOW)
         self.workflows = self.root / ".github" / "workflows"
         (self.root / "tine.toml").write_text(CONFIG)
 
@@ -207,14 +206,10 @@ class ProjectTest(unittest.TestCase):
             configure.write_project(self.root, self.cell, update)
 
     def step(self) -> list[str]:
-        """Return the lines of the credentials step in the copy of bump.yml."""
-        text = (self.workflows / "bump.yml").read_text()
+        """Return the lines of the credentials step in the copy of update.yml."""
+        text = (self.workflows / "update.yml").read_text()
         start = text.index("  - name: Set up git credentials")
         return text[start : text.index("  - run: ", start)].splitlines()
-
-    def add_catalog(self, path: str) -> None:
-        with (self.root / "tine.toml").open("a") as stream:
-            stream.write(f'catalog = "{path}"\n')
 
     def add_credentials(self, entries: dict[str, str], config: Path | None = None) -> None:
         with (config or self.root / "tine.toml").open("a") as stream:
@@ -228,7 +223,7 @@ class ProjectTest(unittest.TestCase):
         # A project without [github.credentials] gets a copy without the CREDENTIALS line and without
         # a credentials step.
         self.write()
-        self.assertEqual((self.workflows / "bump.yml").read_text(), COPY)
+        self.assertEqual((self.workflows / "update.yml").read_text(), COPY)
 
     def test_an_update_writes_the_repository(self) -> None:
         # A project renames its repository, changes the key in tine.toml and runs
@@ -238,16 +233,16 @@ class ProjectTest(unittest.TestCase):
         config = self.root / "tine.toml"
         config.write_text(config.read_text().replace("acme/os", "acme/distro"))
         self.write(update=True)
-        text = (self.workflows / "bump.yml").read_text()
+        text = (self.workflows / "update.yml").read_text()
         self.assertIn("\nif: github.repository == 'acme/distro'\n", text)
 
     def test_an_update_fails_without_a_repository(self) -> None:
         # The update can't write the guard of a copy without the repository. Check that the update from
-        # `tine bump` fails on a project with a copy and without the key, and that the message names the
+        # `tine update` fails on a project with a copy and without the key, and that the message names the
         # key.
         self.write()
         (self.root / "tine.toml").write_text(CONFIG.replace('[github]\nrepository = "acme/os"\n', ""))
-        message = 'bump.yml needs the repository .* Add repository = "<owner>/<name>" to \\[github\\] in'
+        message = 'update.yml needs the repository .* Add repository = "<owner>/<name>" to \\[github\\] in'
         with self.assertRaisesRegex(SystemExit, message):
             self.write(update=True)
 
@@ -256,11 +251,11 @@ class ProjectTest(unittest.TestCase):
         (self.root / "tine.toml").write_text(CONFIG.replace("acme/os", "alice_acme/os"))
         self.write()
         self.assertIn(
-            "\nif: github.repository == 'alice_acme/os'\n", (self.workflows / "bump.yml").read_text()
+            "\nif: github.repository == 'alice_acme/os'\n", (self.workflows / "update.yml").read_text()
         )
 
     def test_an_update_without_copies_ignores_github_settings(self) -> None:
-        # `tine bump` runs the update when it moves the tine pin, also in a project without copies. Give
+        # `tine update` runs the update when it moves the tine pin, also in a project without copies. Give
         # a project without copies an unknown key in [github] and a bad credentials URL, and check that the
         # update succeeds and writes nothing. A project with a copy still fails on the same settings.
         (self.root / "tine.toml").write_text('[github]\nrepo = "acme/os"\n')
@@ -268,40 +263,36 @@ class ProjectTest(unittest.TestCase):
         self.write(update=True)
         self.assertFalse(self.workflows.exists())
         self.workflows.mkdir(parents=True)
-        (self.workflows / "bump.yml").write_text(configure.GENERATED + "old\n")
+        (self.workflows / "update.yml").write_text(configure.GENERATED + "old\n")
         with self.assertRaisesRegex(SystemExit, "has unsupported keys: repo"):
             self.write(update=True)
 
-    def test_copies_of_the_real_workflows(self) -> None:
-        # Copy tine's real workflows from the output of tine//:workflows into a project. Check that each
+    def test_copy_of_the_real_workflow(self) -> None:
+        # Copy tine's real update workflow from the output of tine//:workflows into a project. Check that the
         # copy starts with the GENERATED line and uses the actions in the tine cell. Check that the guard
-        # of each copy names the project's repository. The guard check fails if tine's workflows lack the
-        # guard in the form that write_project() rewrites.
-        self.add_catalog("catalog")
+        # of the copy names the project's repository. The guard check fails if tine's update workflow lacks
+        # the guard in the form that write_project() rewrites.
         self.sources = REAL_WORKFLOWS
         self.write()
-        for name in configure.NAMES:
-            text = (self.workflows / f"{name}.yml").read_text()
-            self.assertTrue(text.startswith(configure.GENERATED))
-            self.assertIn("uses: ./tine/.github/actions/gh-runner-setup ", text)
-            self.assertIn("    if: github.repository == 'acme/os'\n", text)
-            self.assertNotIn(configure.REPOSITORY, text)
+        text = (self.workflows / f"{configure.NAME}.yml").read_text()
+        self.assertTrue(text.startswith(configure.GENERATED))
+        self.assertIn("uses: ./tine/.github/actions/gh-runner-setup ", text)
+        self.assertIn("    if: github.repository == 'acme/os'\n", text)
+        self.assertNotIn(configure.REPOSITORY, text)
 
     def test_copies_of_the_real_workflows_grant_write_permissions_to_the_job(self) -> None:
-        # OpenSSF Scorecard flags write permissions at the workflow level. Copy tine's real workflows,
-        # and check that each copy grants only read permissions at the workflow level. The permissions
+        # OpenSSF Scorecard flags write permissions at the workflow level. Copy tine's real update workflow,
+        # and check that the copy grants only read permissions at the workflow level. The permissions
         # of a job replace the permissions of the workflow, so check that the job lists every
         # permission that pull_request.py needs.
-        self.add_catalog("catalog")
         self.sources = REAL_WORKFLOWS
         self.write()
-        for name in configure.NAMES:
-            text = (self.workflows / f"{name}.yml").read_text()
-            self.assertEqual(permissions(text, ""), ["contents: read"])
-            self.assertEqual(
-                permissions(text, "    "),
-                ["actions: read", "contents: read", "issues: write", "pull-requests: write"],
-            )
+        text = (self.workflows / f"{configure.NAME}.yml").read_text()
+        self.assertEqual(permissions(text, ""), ["contents: read"])
+        self.assertEqual(
+            permissions(text, "    "),
+            ["actions: read", "contents: read", "issues: write", "pull-requests: write"],
+        )
 
     def test_rejects_bad_repositories(self) -> None:
         # The repository goes between single quotes in a GitHub expression. Check that write_project()
@@ -329,7 +320,7 @@ class ProjectTest(unittest.TestCase):
             "\n"
         )
         expected = COPY.replace("  - run: bin/tine help\n", step + "  - run: bin/tine help\n")
-        self.assertEqual((self.workflows / "bump.yml").read_text(), expected)
+        self.assertEqual((self.workflows / "update.yml").read_text(), expected)
 
     def test_two_credentials(self) -> None:
         # Two repositories with their own secrets get one environment variable and one rewrite each.
@@ -355,7 +346,7 @@ class ProjectTest(unittest.TestCase):
             ],
         )
         # The secrets appear in the env of the step and nowhere else.
-        self.assertEqual((self.workflows / "bump.yml").read_text().count("secrets."), 2)
+        self.assertEqual((self.workflows / "update.yml").read_text().count("secrets."), 2)
 
     def test_a_url_that_contains_bin_tine(self) -> None:
         # In the tine/ layout, write_project() replaces bin/tine with tine/bin/tine in the copy. Check that
@@ -415,44 +406,30 @@ class ProjectTest(unittest.TestCase):
 
     def test_an_update_adds_the_step(self) -> None:
         # A project adds [github.credentials] after configure wrote its copies. Check that the update
-        # from `tine bump` adds the step to a copy with the @generated line, and leaves a copy without
-        # the line alone.
-        self.add_catalog("catalog")
+        # from `tine update` adds the step to a copy with the @generated line.
         self.write()
-        (self.workflows / "refresh-catalog.yml").write_text("ours\n")
         self.add_credentials({FIRMWARE: "FIRMWARE_TOKEN"})
         self.write(update=True)
         self.assertIn("      TINE_TOKEN_1: ${{ secrets.FIRMWARE_TOKEN }}", self.step())
-        self.assertEqual((self.workflows / "refresh-catalog.yml").read_text(), "ours\n")
 
-    def test_writes_bump_only_without_own_catalog(self) -> None:
+    def test_writes_update(self) -> None:
         self.write()
-        self.assertEqual(sorted(path.name for path in self.workflows.iterdir()), ["bump.yml"])
-        text = (self.workflows / "bump.yml").read_text()
+        self.assertEqual(sorted(path.name for path in self.workflows.iterdir()), ["update.yml"])
+        text = (self.workflows / "update.yml").read_text()
         self.assertNotIn(configure.ACTIONS, text)
         self.assertIn("uses: ./tine/.github/actions/gh-runner-setup", text)
 
-    def test_writes_refresh_with_own_catalog(self) -> None:
-        self.add_catalog("catalog")
-        self.write()
-        names = sorted(path.name for path in self.workflows.iterdir())
-        self.assertEqual(names, ["bump.yml", "refresh-catalog.yml"])
-
-    def test_catalog_in_checkout_is_not_own(self) -> None:
-        self.add_catalog("./tine/catalog")
-        self.assertFalse(configure.own_catalog(self.root, self.cell))
-
     def test_leaves_existing_workflow_alone(self) -> None:
         self.workflows.mkdir(parents=True)
-        (self.workflows / "bump.yml").write_text("ours\n")
+        (self.workflows / "update.yml").write_text("ours\n")
         self.write()
-        self.assertEqual((self.workflows / "bump.yml").read_text(), "ours\n")
+        self.assertEqual((self.workflows / "update.yml").read_text(), "ours\n")
 
     def test_rewrites_a_generated_copy(self) -> None:
         # Check that an update rewrites an outdated copy that starts with the @generated line, and
         # that the rewritten copy starts with the line again.
         self.write()
-        path = self.workflows / "bump.yml"
+        path = self.workflows / "update.yml"
         written = path.read_text()
         self.assertTrue(written.startswith(configure.GENERATED))
         path.write_text(configure.GENERATED + "old\n")
@@ -460,9 +437,8 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(path.read_text(), written)
 
     def test_an_update_writes_no_missing_workflow(self) -> None:
-        # A project can delete a workflow that it does not want. Check that the update from `tine
-        # bump` does not bring the workflow back.
-        self.add_catalog("catalog")
+        # A project can delete a workflow that it does not want. Check that the update from `tine update`
+        # does not bring the workflow back.
         self.write(update=True)
         self.assertFalse(self.workflows.exists())
 
@@ -480,12 +456,12 @@ class ProjectTest(unittest.TestCase):
         self.cell = config / "tine"
         self.write()
         names = sorted(path.name for path in self.workflows.iterdir())
-        self.assertEqual(names, ["bump.yml", "refresh-catalog.yml"])
-        text = (self.workflows / "bump.yml").read_text()
+        self.assertEqual(names, ["update.yml"])
+        text = (self.workflows / "update.yml").read_text()
         self.assertIn("      TINE_TOKEN_1: ${{ secrets.FIRMWARE_TOKEN }}", self.step())
         self.assertIn("uses: ./tine/tine/.github/actions/gh-runner-setup", text)
         self.assertIn("run: tine/bin/tine help", text)
-        self.assertIn("--command 'tine/bin/tine bump --all --commit'", text)
+        self.assertIn("run: tine/bin/tine github update", text)
         self.assertNotRegex(text, r"(?<![\w/])bin/tine")
 
     def test_fails_on_a_workflow_without_a_rewritten_line(self) -> None:
@@ -494,8 +470,7 @@ class ProjectTest(unittest.TestCase):
         # copy.
         for old in (configure.ACTIONS, configure.COMMAND, configure.CREDENTIALS, configure.GUARD):
             with self.subTest(old=old):
-                for name in configure.NAMES:
-                    (self.sources / f"{name}.yml").write_text(WORKFLOW.replace(old, "x"))
+                (self.sources / f"{configure.NAME}.yml").write_text(WORKFLOW.replace(old, "x"))
                 with self.assertRaisesRegex(SystemExit, f"contains no {re.escape(repr(old))}"):
                     self.write()
                 self.assertFalse(self.workflows.exists())
@@ -526,7 +501,7 @@ class ConfigureTest(FakeGhTest):
         state = self.read_state()
         self.assertEqual(state["calls"][0], "auth status --active --hostname github.com")
         self.assertTrue(state["calls"][1].startswith("repo view o/r "))
-        self.assertIn("    if: github.repository == 'o/r'\n", (self.workflows / "bump.yml").read_text())
+        self.assertIn("    if: github.repository == 'o/r'\n", (self.workflows / "update.yml").read_text())
         self.assertEqual(state["secrets"], {configure.SECRET: 1})
 
     def test_configure_asks_for_a_login(self) -> None:

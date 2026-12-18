@@ -70,7 +70,7 @@ def authenticated(keys: dict[str, str], signed: Path, message: Path, at: datetim
     verifies. With `at`, sqv refuses a signature that was made after `at`.
     """
     if not signed.is_file():
-        util.fail(f"verify: {signed.parent} carries no {signed.name}; run refresh-catalog")
+        util.fail(f"verify: {signed.parent} carries no {signed.name}; run `tine lock`")
     command = ["sqv", *(argument for file in keys.values() for argument in ("--keyring", file))]
     if at is not None:
         command += ["--time", at.strftime("%Y-%m-%dT%H:%M:%SZ")]

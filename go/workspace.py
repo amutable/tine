@@ -216,7 +216,7 @@ def go_version(target: str, source: Path, root: str, releases: dict[str, str]) -
             fail(
                 f"go_package {target}: {directory / _GO_VERSION} names {named}, which is newer than "
                 f"{release} that its go.releases toolchain declares; advance the go.releases target "
-                "with `tine buck run tine//tools:refresh-catalog -- --go --advance`"
+                "with `tine update`"
             )
         return release
     fail(
@@ -235,7 +235,7 @@ def main(argv: list[str] | None = None) -> None:
         if not pinned:
             fail(
                 f"go_package {spec['name']}: its go.releases toolchain pins no release in the catalog's "
-                "pins.json; pin them with `tine buck run tine//tools:refresh-catalog -- --go --advance`"
+                "pins.json; pin them with `tine update`"
             )
         releases = pinned_releases(spec["name"], pinned)
         release = go_version(spec["name"], source, workspace["root"], releases)

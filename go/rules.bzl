@@ -293,7 +293,7 @@ def go_package(
         **(distribution.distributed(name, distro, visibility, target_compatible_with) | kwargs),
     )
 
-# Keep in sync with GO_RELEASES_LABEL in tools/catalog.py, which refreshes the targets that carry it.
+# Keep in sync with GO_RELEASES_LABEL in tools/catalog.py, which locks the targets that carry it.
 _GO_RELEASES_LABEL = "tine:go-releases"
 
 def go_releases_snapshot_path(name: str) -> str:
@@ -316,7 +316,7 @@ def _go_toolchains_impl(
     for release in versions:
         archive = archives.get(release, {}).get(arch)
         if archive == None:
-            fail("go.releases {}: the snapshot contains no {} archive for {}; run refresh-catalog".format(target, release, arch))
+            fail("go.releases {}: the snapshot contains no {} archive for {}; run `tine lock`".format(target, release, arch))
         download = actions.declare_output(release + ".tar.gz")
         actions.download_file(download.as_output(), archive["url"], sha256 = archive["sha256"], size_bytes = archive["size"])
         unpacked = actions.declare_output(release, dir = True)
@@ -336,8 +336,8 @@ _go_toolchains = dynamic_actions(
 )
 
 def _go_releases_impl(ctx: AnalysisContext) -> list[Provider]:
-    # A catalog declares go.releases before refresh-catalog writes its first snapshot. The catalog
-    # has to load without the snapshot, because refresh-catalog runs the [snapshot] sub-target to
+    # A catalog declares go.releases before `tine lock` writes its first snapshot. The catalog
+    # has to load without the snapshot, because `tine lock` runs the [snapshot] sub-target to
     # write it.
     snapshot = ctx.attrs.snapshot if ctx.attrs.snapshot != None else ctx.actions.write_json("empty-snapshot.json", {})
     toolchains = ctx.actions.dynamic_output_new(
@@ -380,7 +380,7 @@ def go_releases(name: str, labels: list[str] = [], **kwargs) -> None:
     """Declare the Go releases that the catalog pins, for a go_package to pick its toolchain from.
 
     The releases are pinned in the catalog cell's pins.json under the key that `pin_key()` makes of `name`.
-    refresh-catalog writes the URL, sha256 and size of their archives to
+    `tine lock` writes the URL, sha256 and size of their archives to
     snapshot/go/<name without .releases>.json in the package.
     """
     if not name.endswith(".releases"):

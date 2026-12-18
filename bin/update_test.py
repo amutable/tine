@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
 # SPDX-License-Identifier: MPL-2.0
 
-"""Tests for the pin bumper
+"""Tests for the pin updater
 
     buck test tine//bin:test
 
@@ -23,7 +23,12 @@ from pathlib import Path
 from typing import Any, cast, override
 from unittest import mock
 
-import bump
+import update
+
+
+def everything(path: Path) -> list[str]:
+    """Return the name of every pin in the tine.lock.json at `path`."""
+    return list(json.loads(path.read_text()))
 
 
 def git(repository: Path, *args: str) -> str:
@@ -59,36 +64,36 @@ class GitPin(unittest.TestCase):
 
     def test_takes_the_commit_the_ref_points_at(self) -> None:
         pin = self.pin()
-        self.assertEqual(bump._bump_ref("hello", pin), ("0" * 40, self.head))
+        self.assertEqual(update._update_ref("hello", pin), ("0" * 40, self.head))
         self.assertEqual(pin["commit"], self.head)
 
     def test_leaves_a_pin_that_has_not_moved(self) -> None:
         pin = self.pin(commit=self.head)
-        self.assertIsNone(bump._bump_ref("hello", pin))
+        self.assertIsNone(update._update_ref("hello", pin))
         self.assertEqual(pin["commit"], self.head)
 
     def test_follows_the_ref_rather_than_the_default_branch(self) -> None:
         git(self.repository, "branch", "release")
         moved = self.commit()
         release, main = self.pin(ref="release"), self.pin()
-        bump._bump_ref("hello", release)
-        bump._bump_ref("hello", main)
+        update._update_ref("hello", release)
+        update._update_ref("hello", main)
         self.assertEqual((release["commit"], main["commit"]), (self.head, moved))
 
     def test_rejects_a_ref_that_matches_twice(self) -> None:
         git(self.repository, "tag", "main")
         with self.assertRaisesRegex(ValueError, "main matches 2 refs"):
-            bump._bump_ref("hello", self.pin())
+            update._update_ref("hello", self.pin())
 
     def test_fails_on_a_ref_that_is_gone(self) -> None:
         with self.assertRaises(subprocess.CalledProcessError):
-            bump._bump_ref("hello", self.pin(ref="never-existed"))
+            update._update_ref("hello", self.pin(ref="never-existed"))
 
     def test_ignores_the_configuration_of_the_checkout_it_runs_in(self) -> None:
         """A pin resolves through the credentials that clone it, not the current checkout's.
 
         On a runner those differ: actions/checkout persists one in the local configuration that
-        reaches the repository being bumped and nothing else. Stand in for it with a local rewrite
+        reaches the repository being updated and nothing else. Stand in for it with a local rewrite
         sending the fixture somewhere there is no repository at all. A pin with `path` also fetches
         the ref, so check one of those too.
         """
@@ -99,7 +104,7 @@ class GitPin(unittest.TestCase):
         with contextlib.chdir(enclosing):
             for pin in (self.pin(), self.pin() | {"path": "debian"}):
                 with self.subTest(pin=pin):
-                    self.assertEqual(bump._bump_ref("hello", pin), ("0" * 40, changed))
+                    self.assertEqual(update._update_ref("hello", pin), ("0" * 40, changed))
 
     def commit_file(self, path: str) -> str:
         """Commit a file at `path` in the repository; the hash of the commit."""
@@ -111,48 +116,48 @@ class GitPin(unittest.TestCase):
 
     def test_takes_the_newest_commit_that_changes_the_path(self) -> None:
         # A pin with `path` moves only to commits that change `path`. Commit a file in debian/, then a
-        # file in src/ and an empty commit, and check that the bump pins the commit that changes debian/.
+        # file in src/ and an empty commit, and check that the update pins the commit that changes debian/.
         changed = self.commit_file("debian/rules")
         self.commit_file("src/main.c")
         self.commit()
         pin = self.pin() | {"path": "debian"}
-        self.assertEqual(bump._bump_ref("hello", pin), ("0" * 40, changed))
+        self.assertEqual(update._update_ref("hello", pin), ("0" * 40, changed))
         self.assertEqual(pin["commit"], changed)
 
     def test_fails_on_a_path_that_the_ref_lacks(self) -> None:
         # A packaging build of the pin fails when the pinned commit has no directory at `path`. Check that
-        # the bump fails on a path that no commit adds, such as a misspelled one, on a path that names a
+        # the update fails on a path that no commit adds, such as a misspelled one, on a path that names a
         # file, and on a path that a commit deleted.
         with self.assertRaisesRegex(ValueError, "refs/heads/main of .* contains no directory debian"):
-            bump._bump_ref("hello", self.pin() | {"path": "debian"})
+            update._update_ref("hello", self.pin() | {"path": "debian"})
         self.commit_file("debian/rules")
         with self.assertRaisesRegex(ValueError, "refs/heads/main of .* contains no directory debian/rules"):
-            bump._bump_ref("hello", self.pin() | {"path": "debian/rules"})
+            update._update_ref("hello", self.pin() | {"path": "debian/rules"})
         git(self.repository, "rm", "--quiet", "-r", "debian")
         git(self.repository, "commit", "--quiet", "--message=remove debian")
         with self.assertRaisesRegex(ValueError, "refs/heads/main of .* contains no directory debian"):
-            bump._bump_ref("hello", self.pin() | {"path": "debian"})
+            update._update_ref("hello", self.pin() | {"path": "debian"})
 
     def test_reads_the_path_literally(self) -> None:
         # git reads `:debian` in a pathspec as `debian` with an empty magic prefix. Commit a file in
-        # :debian/, then one in debian/, and check that the bump pins the commit that changes :debian/.
+        # :debian/, then one in debian/, and check that the update pins the commit that changes :debian/.
         changed = self.commit_file(":debian/rules")
         self.commit_file("debian/rules")
-        self.assertEqual(bump._bump_ref("hello", self.pin() | {"path": ":debian"}), ("0" * 40, changed))
+        self.assertEqual(update._update_ref("hello", self.pin() | {"path": ":debian"}), ("0" * 40, changed))
 
     def test_rejects_a_path_that_is_not_a_plain_relative_path(self) -> None:
-        # Check that the bump rejects an absolute `path` and a `path` that is empty or not a string before
+        # Check that the update rejects an absolute `path` and a `path` that is empty or not a string before
         # it fetches anything. util_test.py checks which paths are plain.
-        with mock.patch.object(bump, "_last_change") as last_change:
+        with mock.patch.object(update, "_last_change") as last_change:
             for path in (None, "", 5, "/debian"):
                 with self.subTest(path=path), self.assertRaisesRegex(ValueError, "hello.path must be"):
-                    bump._bump_ref("hello", self.pin() | {"path": path})
+                    update._update_ref("hello", self.pin() | {"path": path})
         last_change.assert_not_called()
 
     def test_writes_the_pin_back_to_the_data_file(self) -> None:
         data = self.root / "pins.json"
         data.write_text(json.dumps({"hello": self.pin()}))
-        bump.main(data, None, ["--all"])
+        update.main(data, None, everything(data), False)
         self.assertEqual(json.loads(data.read_text())["hello"]["commit"], self.head)
 
     def project(self) -> tuple[Path, Path]:
@@ -190,7 +195,7 @@ class GitPin(unittest.TestCase):
                 "GIT_COMMITTER_EMAIL": "t@e.st",
             },
         ):
-            bump.main(data, None, ["--all", "--commit"], regenerate)
+            update.main(data, None, everything(data), True, regenerate)
         self.assertEqual(git(project, "status", "--porcelain"), "")
         self.assertEqual(git(project, "show", "--name-only", "--format="), "generated\npins.json\nuntracked")
         self.assertIn(
@@ -198,7 +203,7 @@ class GitPin(unittest.TestCase):
         )
 
     def test_a_failing_regenerate_restores_the_pins(self) -> None:
-        # A second bump after a failure of `regenerate` must move the pins and run `regenerate` again.
+        # A second update after a failure of `regenerate` must move the pins and run `regenerate` again.
         # Check that the data file contains the previous pins after `regenerate` fails.
         project, data = self.project()
         original = data.read_text()
@@ -207,7 +212,7 @@ class GitPin(unittest.TestCase):
             raise SystemExit("hook failed")
 
         with self.assertRaisesRegex(SystemExit, "hook failed"):
-            bump.main(data, None, ["--all"], regenerate)
+            update.main(data, None, everything(data), False, regenerate)
         self.assertEqual(data.read_text(), original)
 
     def test_commit_needs_committed_tracked_files(self) -> None:
@@ -217,7 +222,7 @@ class GitPin(unittest.TestCase):
         original = data.read_text()
         (project / "generated").write_text("edited\n")
         with self.assertRaisesRegex(SystemExit, "these have changes:\n M generated"):
-            bump.main(data, None, ["--all", "--commit"])
+            update.main(data, None, everything(data), True)
         self.assertEqual(data.read_text(), original)
 
 
@@ -253,16 +258,16 @@ class ReleasePin(unittest.TestCase):
             },
         }
 
-    def bump(
+    def update(
         self, pins: Mapping[str, object], release: Mapping[str, object], *, ty_config: bool = True
     ) -> dict[str, Any]:
-        """Bump `pins` against one stubbed release; the rewritten file.
+        """Update `pins` against one stubbed release, and return the rewritten file.
 
         `ty_config` off stands in for a consuming project without a ty configuration.
         """
         self.data.write_text(json.dumps(pins, indent=2) + "\n")
-        with mock.patch.object(bump, "_github_json", return_value=release):
-            bump.main(self.data, self.ty_config if ty_config else None, ["--all"])
+        with mock.patch.object(update, "_github_json", return_value=release):
+            update.main(self.data, self.ty_config if ty_config else None, everything(self.data), False)
         return cast(dict[str, Any], json.loads(self.data.read_text()))
 
     def test_reads_the_pinned_python_minor_from_the_ty_config(self) -> None:
@@ -270,22 +275,22 @@ class ReleasePin(unittest.TestCase):
 
         Reading it anywhere else would pin an interpreter ty does not check against.
         """
-        self.assertEqual(bump._python_minor(self.ty_config), "3.14")
+        self.assertEqual(update._python_minor(self.ty_config), "3.14")
 
     def test_fails_on_a_ty_config_pinning_no_python(self) -> None:
         self.ty_config.write_text('[rules]\nall = "error"\n')
         with self.assertRaisesRegex(ValueError, "environment table in .*ty.toml"):
-            bump._python_minor(self.ty_config)
+            update._python_minor(self.ty_config)
 
     def test_reads_pyproject_configuration_for_consuming_projects(self) -> None:
         path = self.root / "pyproject.toml"
         path.write_text('[tool.ty.environment]\npython-version = "3.13"\n')
-        self.assertEqual(bump._python_minor(path), "3.13")
+        self.assertEqual(update._python_minor(path), "3.13")
 
     def test_fails_on_a_cpython_pin_with_no_ty_config(self) -> None:
-        """Only a CPython pin needs a ty configuration, so bump fails on that pin alone."""
+        """Only a CPython pin needs a ty configuration, so the update fails on that pin alone."""
         with self.assertRaisesRegex(ValueError, "needs a ty.toml"):
-            bump._python_minor(None)
+            update._python_minor(None)
 
     def test_follows_a_cpython_asset_across_patch_and_date(self) -> None:
         pins = {
@@ -314,7 +319,7 @@ class ReleasePin(unittest.TestCase):
                 self.asset("cpython-3.14.8+20260814-x86_64-unknown-linux-gnu-debug-full.tar.gz"),
             ],
         }
-        entry = self.bump(pins, release)["python3"]["platforms"]["x86_64"]
+        entry = self.update(pins, release)["python3"]["platforms"]["x86_64"]
         self.assertEqual(
             entry,
             {
@@ -334,7 +339,7 @@ class ReleasePin(unittest.TestCase):
                 self.asset("syft_1.51.0_linux_arm64.tar.gz"),
             ],
         }
-        data = self.bump(self.syft(), release)
+        data = self.update(self.syft(), release)
         self.assertEqual(data["syft"]["release"], "v1.51.0")
         self.assertEqual(data["syft"]["platforms"]["x86_64"]["artifact"], "syft_1.51.0_linux_amd64.tar.gz")
 
@@ -355,14 +360,14 @@ class ReleasePin(unittest.TestCase):
             },
         }
         release = {"tag_name": "v2.103.3", "assets": [self.asset("gh_2.103.3_linux_amd64.tar.gz")]}
-        entry = self.bump(pins, release)["gh"]["platforms"]["x86_64"]
+        entry = self.update(pins, release)["gh"]["platforms"]["x86_64"]
         self.assertEqual(entry["artifact"], "gh_2.103.3_linux_amd64.tar.gz")
         self.assertEqual(entry["strip_prefix"], "gh_2.103.3_linux_amd64")
 
-    def test_bumps_a_pin_needing_no_python_with_no_ty_config(self) -> None:
+    def test_updates_a_pin_needing_no_python_with_no_ty_config(self) -> None:
         """A consuming project can have no ty configuration."""
         release = {"tag_name": "v1.51.0", "assets": [self.asset("syft_1.51.0_linux_amd64.tar.gz")]}
-        data = self.bump(self.syft(), release, ty_config=False)
+        data = self.update(self.syft(), release, ty_config=False)
         self.assertEqual(data["syft"]["release"], "v1.51.0")
 
     def test_leaves_a_release_that_has_not_moved(self) -> None:
@@ -384,13 +389,13 @@ class ReleasePin(unittest.TestCase):
             "assets": [self.asset("cargo-auditable-x86_64-unknown-linux-musl.tgz")],
         }
         original = json.dumps(pins, indent=2) + "\n"
-        self.assertEqual(self.bump(pins, release), json.loads(original))
+        self.assertEqual(self.update(pins, release), json.loads(original))
         self.assertEqual(self.data.read_text(), original)
 
     def test_fails_on_a_release_missing_the_pinned_platform(self) -> None:
         release = {"tag_name": "v1.51.0", "assets": [self.asset("syft_1.51.0_linux_arm64.tar.gz")]}
         with self.assertRaises(SystemExit):
-            self.bump(self.syft(), release)
+            self.update(self.syft(), release)
 
 
 class UrlPin(unittest.TestCase):
@@ -422,18 +427,18 @@ class UrlPin(unittest.TestCase):
             },
         }
 
-    def bump(self, pin: dict[str, object], index: str = INDEX) -> dict[str, Any]:
+    def update(self, pin: dict[str, object], index: str = INDEX) -> dict[str, Any]:
         self.data.write_text(json.dumps({"go": pin}, indent=2) + "\n")
         with (
-            mock.patch.object(bump, "_read", return_value=index) as read,
-            mock.patch.object(bump, "_download", side_effect=self.download),
+            mock.patch.object(update, "_read", return_value=index) as read,
+            mock.patch.object(update, "_download", side_effect=self.download),
         ):
-            bump.main(self.data, None, ["--all"])
+            update.main(self.data, None, everything(self.data), False)
         self.reads = [call.args[0] for call in read.call_args_list]
         return cast(dict[str, Any], json.loads(self.data.read_text()))["go"]
 
     def test_takes_the_highest_release_that_matches_the_pattern(self) -> None:
-        pin = self.bump(self.pin("go1.27.2", sha256="ab" * 32, size=1))
+        pin = self.update(self.pin("go1.27.2", sha256="ab" * 32, size=1))
         self.assertEqual(self.reads, ["https://go.dev/dl/?mode=json&include=all"])
         self.assertEqual(pin["release"], "go1.27.10")
         self.assertEqual(
@@ -449,22 +454,24 @@ class UrlPin(unittest.TestCase):
 
     def test_fails_on_a_missing_artifact_of_the_newest_release(self) -> None:
         # Without signing_keys, a missing artifact means a broken pin rather than a failed build.
-        missing = bump._NotFound("https://go.dev/dl/go1.27.10.linux-amd64.tar.gz: HTTP Error 404: Not Found")
+        missing = update._NotFound(
+            "https://go.dev/dl/go1.27.10.linux-amd64.tar.gz: HTTP Error 404: Not Found"
+        )
         with (
             mock.patch.object(self, "download", side_effect=missing),
             self.assertRaisesRegex(SystemExit, "go1.27.10.linux-amd64.tar.gz: HTTP Error 404"),
         ):
-            self.bump(self.pin("go1.27.2", sha256="ab" * 32, size=1))
+            self.update(self.pin("go1.27.2", sha256="ab" * 32, size=1))
 
     def test_leaves_a_release_that_has_not_moved(self) -> None:
         pin = self.pin("go1.27.10", sha256="ab" * 32, size=1)
-        self.assertEqual(self.bump(pin), pin)
+        self.assertEqual(self.update(pin), pin)
         self.assertEqual(self.downloads, [])
 
     def test_fills_in_the_digests_of_a_pin_without_releases(self) -> None:
         pin = self.pin("go1.27.2")
         del pin["releases"]
-        entry = self.bump(pin)["platforms"]["x86_64"]
+        entry = self.update(pin)["platforms"]["x86_64"]
         self.assertEqual(self.reads, [])
         self.assertEqual(
             (entry["artifact"], entry["sha256"], entry["size"]),
@@ -475,7 +482,7 @@ class UrlPin(unittest.TestCase):
         pin = self.pin("go1.27.2")
         pin["releases"] = {"url": "https://go.dev/dl/?mode=json&include=all", "pattern": "go1\\.28\\.[0-9]+"}
         with self.assertRaisesRegex(SystemExit, "contains no release that matches"):
-            self.bump(pin)
+            self.update(pin)
 
     def test_moves_a_versioned_strip_prefix_with_the_release(self) -> None:
         pin: dict[str, object] = {
@@ -491,7 +498,7 @@ class UrlPin(unittest.TestCase):
                 }
             },
         }
-        entry = self.bump(pin, index="v22.11.0 v22.12.0")["platforms"]["x86_64"]
+        entry = self.update(pin, index="v22.11.0 v22.12.0")["platforms"]["x86_64"]
         self.assertEqual(entry["artifact"], "v22.12.0/node-v22.12.0-linux-x64.tar.xz")
         self.assertEqual(entry["strip_prefix"], "node-v22.12.0-linux-x64")
 
@@ -501,7 +508,7 @@ class UrlPin(unittest.TestCase):
         pin["platforms"] = {
             "x86_64": {"artifact": "foo-1.2.3-linux-amd64.tar.gz", "sha256": "ab" * 32, "size": 1}
         }
-        entry = self.bump(pin, index="v1.2.3 v1.2.4")["platforms"]["x86_64"]
+        entry = self.update(pin, index="v1.2.3 v1.2.4")["platforms"]["x86_64"]
         self.assertEqual((entry["artifact"], entry["sha256"]), ("foo-1.2.4-linux-amd64.tar.gz", "cd" * 32))
 
     def test_downloads_an_unversioned_artifact_again_when_the_release_moves(self) -> None:
@@ -510,17 +517,17 @@ class UrlPin(unittest.TestCase):
         pin["platforms"] = {
             "x86_64": {"artifact": "tool-linux-amd64.tar.gz", "sha256": "ab" * 32, "size": 1}
         }
-        entry = self.bump(pin, index="1.0.0 1.1.0")["platforms"]["x86_64"]
+        entry = self.update(pin, index="1.0.0 1.1.0")["platforms"]["x86_64"]
         self.assertEqual(self.downloads, ["https://go.dev/dl/tool-linux-amd64.tar.gz"])
         self.assertEqual(entry["sha256"], "cd" * 32)
 
     def test_replaces_only_whole_releases(self) -> None:
         self.assertEqual(
-            bump._replace_release("tool-4-linux-amd64.tar.gz", "4", "5"), "tool-5-linux-amd64.tar.gz"
+            update._replace_release("tool-4-linux-amd64.tar.gz", "4", "5"), "tool-5-linux-amd64.tar.gz"
         )
-        self.assertEqual(bump._replace_release("tool-1.2.3.tar.gz", "1.2", "1.3"), "tool-1.2.3.tar.gz")
+        self.assertEqual(update._replace_release("tool-1.2.3.tar.gz", "1.2", "1.3"), "tool-1.2.3.tar.gz")
         self.assertEqual(
-            bump._replace_release("go1.27.linux-arm64.tar.gz", "go1.27", "go1.27.2"),
+            update._replace_release("go1.27.linux-arm64.tar.gz", "go1.27", "go1.27.2"),
             "go1.27.2.linux-arm64.tar.gz",
         )
 
@@ -529,14 +536,14 @@ class UrlPin(unittest.TestCase):
         pin["releases"] = {"url": "https://example.com/releases", "pattern": "v?1\\.2\\.[0-9]+"}
         for index in ("v1.2.4 1.2.4", "1.2.4 v1.2.4"):
             with self.subTest(index=index):
-                self.assertEqual(self.bump(pin, index=index)["release"], "v1.2.4")
+                self.assertEqual(self.update(pin, index=index)["release"], "v1.2.4")
 
     def test_says_that_it_only_pinned_the_digests(self) -> None:
         pin = self.pin("go1.27.2")
         del pin["releases"]
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
-            self.bump(pin)
+            self.update(pin)
         self.assertEqual(printed.getvalue(), "go: pinned the digests of go1.27.2\n")
 
 
@@ -567,7 +574,7 @@ class SignedUrlPin(unittest.TestCase):
 
     def fetch(self, url: str) -> bytes:
         if url not in self.files:
-            raise bump._NotFound(f"{url}: HTTP Error 404: Not Found")
+            raise update._NotFound(f"{url}: HTTP Error 404: Not Found")
         return self.files[url]
 
     def run_sqv(self, command: list[str], **_: object) -> subprocess.CompletedProcess[None]:
@@ -594,23 +601,23 @@ class SignedUrlPin(unittest.TestCase):
             **extra,
         }
 
-    def bump(self, pins: Mapping[str, object], verified: bool = True) -> dict[str, Any]:
+    def update(self, pins: Mapping[str, object], verified: bool = True) -> dict[str, Any]:
         self.verified = int(verified)
         self.data.write_text(json.dumps(pins, indent=2) + "\n")
         self.printed = io.StringIO()
         with (
-            mock.patch.object(bump, "_read", return_value=self.index),
-            mock.patch.object(bump, "_fetch", side_effect=self.fetch),
-            mock.patch.object(bump.subprocess, "run", side_effect=self.run_sqv),
-            mock.patch.object(bump, "_size", side_effect=self.size),
-            mock.patch.object(bump, "_download", side_effect=AssertionError("downloaded an artifact")),
+            mock.patch.object(update, "_read", return_value=self.index),
+            mock.patch.object(update, "_fetch", side_effect=self.fetch),
+            mock.patch.object(update.subprocess, "run", side_effect=self.run_sqv),
+            mock.patch.object(update, "_size", side_effect=self.size),
+            mock.patch.object(update, "_download", side_effect=AssertionError("downloaded an artifact")),
             contextlib.redirect_stdout(self.printed),
         ):
-            bump.main(self.data, None, ["--all"])
+            update.main(self.data, None, everything(self.data), False)
         return cast(dict[str, Any], json.loads(self.data.read_text()))
 
     def test_takes_the_digests_from_the_signed_sums(self) -> None:
-        platforms = self.bump({"os": self.pin()})["os"]["platforms"]
+        platforms = self.update({"os": self.pin()})["os"]["platforms"]
         self.assertEqual(
             platforms,
             {
@@ -623,7 +630,7 @@ class SignedUrlPin(unittest.TestCase):
         )
 
     def test_verifies_against_the_declared_keys_in_the_dev_box(self) -> None:
-        self.bump({"os": self.pin()})
+        self.update({"os": self.pin()})
         [command] = self.sqv
         self.assertEqual(
             command[1:-2],
@@ -639,13 +646,13 @@ class SignedUrlPin(unittest.TestCase):
         )
 
     def test_verifies_the_sums_of_a_release_once(self) -> None:
-        self.bump({"disk": self.pin(), "ami": self.pin()})
+        self.update({"disk": self.pin(), "ami": self.pin()})
         self.assertEqual(len(self.sqv), 1)
 
     def test_skips_a_newer_release_without_sums(self) -> None:
         # The build of 3.0 failed, so its directory has no SHA256SUMS.
         self.index = "v1.0/ v2.0/ v3.0/"
-        pin = self.bump({"os": self.pin()})["os"]
+        pin = self.update({"os": self.pin()})["os"]
         self.assertEqual(pin["release"], "2.0")
         self.assertEqual(pin["platforms"]["arm64"]["artifact"], "v2.0/OS_2.0_arm64.raw.zst")
         self.assertIn(
@@ -654,11 +661,11 @@ class SignedUrlPin(unittest.TestCase):
 
     def test_skips_a_newer_release_without_a_signature(self) -> None:
         del self.files[f"{self.BASE}/v2.0/SHA256SUMS.gpg"]
-        self.assertEqual(self.bump({"os": self.pin()})["os"], self.pin())
+        self.assertEqual(self.update({"os": self.pin()})["os"], self.pin())
 
     def test_stays_on_the_pinned_release_when_no_newer_one_has_sums(self) -> None:
         self.index = "v1.0/ v3.0/"
-        self.assertEqual(self.bump({"os": self.pin()})["os"], self.pin())
+        self.assertEqual(self.update({"os": self.pin()})["os"], self.pin())
         self.assertTrue(self.printed.getvalue().endswith("os: 1.0 is up to date\n"))
         self.assertEqual(self.sqv, [])
 
@@ -667,30 +674,30 @@ class SignedUrlPin(unittest.TestCase):
         pin = self.pin(release="3.0", platforms={"arm64": {"artifact": "v3.0/OS_3.0_arm64.raw.zst"}})
         self.index = "v3.0/"
         with self.assertRaisesRegex(SystemExit, "v3.0/SHA256SUMS: HTTP Error 404"):
-            self.bump({"os": pin})
+            self.update({"os": pin})
 
     def test_fails_on_a_signature_by_no_declared_key(self) -> None:
         with self.assertRaisesRegex(SystemExit, "SHA256SUMS: no valid signature by .*release.asc"):
-            self.bump({"os": self.pin()}, verified=False)
+            self.update({"os": self.pin()}, verified=False)
 
     def test_fails_on_an_artifact_the_sums_do_not_list(self) -> None:
         self.set_sums(f"{'ab' * 32}  OS_2.0_x86-64.raw.zst\n")
         with self.assertRaisesRegex(SystemExit, "v2.0/SHA256SUMS lists no OS_2.0_arm64.raw.zst"):
-            self.bump({"os": self.pin()})
+            self.update({"os": self.pin()})
 
     def test_fails_on_a_malformed_line(self) -> None:
         self.set_sums("not a digest  OS_2.0_x86-64.raw.zst\n")
         with self.assertRaisesRegex(SystemExit, "cannot parse line 'not a digest"):
-            self.bump({"os": self.pin()})
+            self.update({"os": self.pin()})
 
     def test_fails_on_a_name_listed_with_two_digests(self) -> None:
         self.set_sums(self.SUMS + f"{'ef' * 32}  OS_2.0_x86-64.raw.zst\n")
         with self.assertRaisesRegex(SystemExit, "lists OS_2.0_x86-64.raw.zst twice"):
-            self.bump({"os": self.pin()})
+            self.update({"os": self.pin()})
 
     def test_fails_on_a_missing_key_file(self) -> None:
         with self.assertRaisesRegex(SystemExit, "signing key .*gone.asc does not exist"):
-            self.bump({"os": self.pin(signing_keys=["keys/gone.asc"])})
+            self.update({"os": self.pin(signing_keys=["keys/gone.asc"])})
 
 
 class Download(unittest.TestCase):
@@ -713,51 +720,51 @@ class Download(unittest.TestCase):
         return response
 
     def test_hashes_the_whole_body(self) -> None:
-        with mock.patch.object(bump, "urlopen", return_value=self.response(b"abc", 3)):
+        with mock.patch.object(update, "urlopen", return_value=self.response(b"abc", 3)):
             self.assertEqual(
-                bump._download("https://example.com/a"), (bump.hashlib.sha256(b"abc").hexdigest(), 3)
+                update._download("https://example.com/a"), (update.hashlib.sha256(b"abc").hexdigest(), 3)
             )
 
     def test_fails_on_a_body_shorter_than_its_length(self) -> None:
         with (
-            mock.patch.object(bump, "urlopen", return_value=self.response(b"abc", 10)),
+            mock.patch.object(update, "urlopen", return_value=self.response(b"abc", 10)),
             self.assertRaisesRegex(ValueError, "https://example.com/a: received 3 of 10 bytes"),
         ):
-            bump._download("https://example.com/a")
+            update._download("https://example.com/a")
 
     def test_sizes_a_file_with_a_head_request(self) -> None:
-        with mock.patch.object(bump, "urlopen", return_value=self.response(b"", 352789329)) as urlopen:
-            self.assertEqual(bump._size("https://example.com/a"), 352789329)
+        with mock.patch.object(update, "urlopen", return_value=self.response(b"", 352789329)) as urlopen:
+            self.assertEqual(update._size("https://example.com/a"), 352789329)
         self.assertEqual(urlopen.call_args.kwargs["method"], "HEAD")
 
     def test_fails_on_a_head_response_without_a_length(self) -> None:
         with (
-            mock.patch.object(bump, "urlopen", return_value=self.response(b"")),
+            mock.patch.object(update, "urlopen", return_value=self.response(b"")),
             self.assertRaisesRegex(ValueError, "https://example.com/a: the server states no size"),
         ):
-            bump._size("https://example.com/a")
+            update._size("https://example.com/a")
 
     def test_tells_a_missing_file_from_other_failures(self) -> None:
         def error(code: int) -> urllib.error.HTTPError:
             return urllib.error.HTTPError("https://example.com/a", code, "", email.message.Message(), None)
 
         with (
-            mock.patch.object(bump, "urlopen", side_effect=error(404)),
-            self.assertRaisesRegex(bump._NotFound, "^https://example.com/a: HTTP Error 404"),
+            mock.patch.object(update, "urlopen", side_effect=error(404)),
+            self.assertRaisesRegex(update._NotFound, "^https://example.com/a: HTTP Error 404"),
         ):
-            bump._read("https://example.com/a")
-        with mock.patch.object(bump, "urlopen", side_effect=error(503)):
+            update._read("https://example.com/a")
+        with mock.patch.object(update, "urlopen", side_effect=error(503)):
             with self.assertRaisesRegex(ValueError, "HTTP Error 503") as raised:
-                bump._read("https://example.com/a")
-        self.assertNotIsInstance(raised.exception, bump._NotFound)
+                update._read("https://example.com/a")
+        self.assertNotIsInstance(raised.exception, update._NotFound)
 
     def test_names_the_url_of_a_broken_transfer(self) -> None:
         response = self.response(b"", error=http.client.IncompleteRead(b""))
         with (
-            mock.patch.object(bump, "urlopen", return_value=response),
+            mock.patch.object(update, "urlopen", return_value=response),
             self.assertRaisesRegex(ValueError, "^https://example.com/index: IncompleteRead"),
         ):
-            bump._read("https://example.com/index")
+            update._read("https://example.com/index")
 
 
 if __name__ == "__main__":

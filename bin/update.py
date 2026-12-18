@@ -11,11 +11,10 @@ Three kinds of pin are supported:
    of every platform's download from a plain URL. With `signing_keys`, the digest comes from the
    SHA256SUMS beside the artifact, which one of those keys signs in SHA256SUMS.gpg, rather than
    from downloading the artifact.
- - A git pin names a ref that the bumps track, and a current commit on it. With `path`, the commit is
+ - A git pin names a ref that the updates track, and a current commit on it. With `path`, the commit is
    the newest one on the ref that changes `path`.
 """
 
-import argparse
 import functools
 import hashlib
 import http.client
@@ -37,7 +36,7 @@ from util import atomic_write_text, fail, plain_tree_path, urlopen
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _SUMS_LINE = re.compile(r"([0-9a-f]{64}) [ *]([^/]+)")
-# Runs Buck for the project the way `tine buck` does, from the tine checkout that runs this bump.
+# Runs Buck for the project the way `tine buck` does, from the tine checkout that runs this update.
 _TINE = str(Path(__file__).with_name("tine"))
 # The socket timeout catches a host that sends nothing. A host that keeps sending a byte now and then
 # needs a limit on the whole transfer.
@@ -74,7 +73,7 @@ def _array(value: object, description: str) -> list[object]:
 def _github_json(url: str) -> object:
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": "tine-bump",
+        "User-Agent": "tine-update",
         "X-GitHub-Api-Version": "2022-11-28",
     }
     token = os.getenv("GH_TOKEN") or os.getenv("GITHUB_TOKEN")
@@ -180,7 +179,7 @@ def _select_asset(assets: list[dict[str, Any]], description: str) -> dict[str, A
     return max(assets, key=lambda asset: _version_key(_string(asset.get("name"), "asset name")))
 
 
-def _bump_tool(
+def _update_release(
     name: str, spec: dict[str, Any], python_minor: Callable[[], str], releases: dict[str, dict[str, Any]]
 ) -> tuple[str, str] | None:
     """Resolve the latest release for one tool and rewrite its per-platform pins.
@@ -234,7 +233,7 @@ def _chunks(url: str) -> Iterator[bytes]:
     """Yield the body of `url`, and fail when the transfer stalls or ends early."""
     deadline = time.monotonic() + _DEADLINE
     try:
-        with urlopen(url, agent="tine-bump", timeout=30) as response:
+        with urlopen(url, agent="tine-update", timeout=30) as response:
             expected = response.headers.get("Content-Length")
             received = 0
             while chunk := response.read(1 << 20):
@@ -277,7 +276,7 @@ def _download(url: str) -> tuple[str, int]:
 def _size(url: str) -> int:
     """Return the size of the file at `url`, from the Content-Length of a HEAD request."""
     try:
-        with urlopen(url, agent="tine-bump", timeout=30, method="HEAD") as response:
+        with urlopen(url, agent="tine-update", timeout=30, method="HEAD") as response:
             length = response.headers.get("Content-Length")
     except (OSError, http.client.HTTPException) as error:
         raise ValueError(f"{url}: {error}") from error
@@ -293,7 +292,7 @@ def _signed_sums(directory: str, keys: tuple[Path, ...]) -> dict[str, str]:
     are its trust anchor. Runs in tine's dev box for our pinned `sqv`.
     """
     url = f"{directory}/SHA256SUMS"
-    with tempfile.TemporaryDirectory(prefix="bump.") as scratch:
+    with tempfile.TemporaryDirectory(prefix="update.") as scratch:
         sums = Path(scratch) / "SHA256SUMS"
         signature = Path(scratch) / "SHA256SUMS.gpg"
         sums.write_bytes(_fetch(url))
@@ -360,7 +359,7 @@ def _platform_pins(
         if tag == previous and "sha256" in entry and "size" in entry:
             continue
         new_artifact = _replace_release(artifact, previous, tag)
-        # An index can be any page, so bump can't count on it to list digests. An artifact whose name
+        # An index can be any page, so the update can't count on it to list digests. An artifact whose name
         # doesn't contain the release can still change with the release, so it is fetched again too.
         download = f"{url}/{new_artifact}"
         if keys:
@@ -378,7 +377,7 @@ def _platform_pins(
     return pins
 
 
-def _bump_url(
+def _update_url(
     name: str,
     spec: dict[str, Any],
     keys_root: Path,
@@ -421,8 +420,8 @@ def _bump_url(
             pins = _platform_pins(name, spec, previous, tag, keys, signed_sums)
             break
         except _NotFound as error:
-            # With keys, the only files that bump fetches are SHA256SUMS{,.gpg}, and an upstream publishes
-            # neither for a release whose build failed. Any other missing file is a broken pin.
+            # With keys, the only files that the update fetches are SHA256SUMS{,.gpg}, and an upstream
+            # publishes neither for a release whose build failed. Any other missing file is a broken pin.
             if not keys:
                 raise
             print(f"{name}: skipping {tag}: {error}")
@@ -440,7 +439,7 @@ def _bump_url(
     return previous, tag
 
 
-def _bump_ref(name: str, spec: dict[str, Any]) -> tuple[str, str] | None:
+def _update_ref(name: str, spec: dict[str, Any]) -> tuple[str, str] | None:
     """Move a git pin to the newest commit; the (old, new) pair when it moved, else None.
 
     The newest commit is the one that the ref points at, or with `path`, the newest commit on the ref
@@ -483,7 +482,7 @@ def _bump_ref(name: str, spec: dict[str, Any]) -> tuple[str, str] | None:
 
 def _last_change(repository: str, ref: str, path: str) -> str:
     """Return the newest commit on `ref` of `repository` that changes `path`."""
-    with tempfile.TemporaryDirectory(prefix="bump.") as directory:
+    with tempfile.TemporaryDirectory(prefix="update.") as directory:
         # git reads a leading `:` in a pathspec as magic. --literal-pathspecs turns that off.
         git = ["git", "--literal-pathspecs", f"--git-dir={directory}"]
         # The commit of a pin is a SHA-1 hash. With init.defaultObjectFormat=sha256 in the global
@@ -534,7 +533,7 @@ def _commit(path: Path, updates: list[tuple[str, str, str]], regenerated: list[P
         else f"- {name}: new digests for {new}"
         for name, previous, new in updates
     )
-    message = f"deps: bump pinned tool releases\n\n{body}\n"
+    message = f"deps: update pinned tool releases\n\n{body}\n"
     # `git commit -- <path>` fails for a file that git does not track yet, such as a `bin/tine` that
     # `tine init --bootstrap` wrote right before.
     if regenerated:
@@ -567,51 +566,20 @@ def _require_clean(directory: Path) -> None:
         raise ValueError(f"--commit needs committed tracked files, but these have changes:\n{status.stdout}")
 
 
-def _selected_names(args: argparse.Namespace, data: dict[str, Any]) -> list[str]:
-    if args.all:
-        return list(data)
-    for name in args.tool:
-        if name not in data:
-            raise ValueError(f"unknown tool {name!r}; known tools: {', '.join(sorted(data))}")
-    return list(args.tool)
-
-
-def _parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        prog="tine bump",
-        description="update the pins in the project's tine.lock.json to the newest upstream releases",
-    )
-    parser.add_argument(
-        "--tool",
-        action="append",
-        default=[],
-        metavar="NAME",
-        help="update a pinned tool by name, e.g. ruff or ty (repeatable)",
-    )
-    parser.add_argument("--all", action="store_true", help="update every pinned tool")
-    parser.add_argument(
-        "--commit", action="store_true", help="commit the updated pins with an itemized message"
-    )
-    args = parser.parse_args(argv)
-    if not (args.tool or args.all):
-        parser.error("select at least one tool to bump")
-    return args
-
-
 def main(
     path: Path,
     ty_config: Path | None,
-    argv: list[str],
+    names: list[str],
+    commit: bool,
     regenerate: Callable[[dict[str, tuple[str, str]]], list[Path]] = lambda moved: [],
 ) -> None:
-    """Bump the pins in `path`.
+    """Update the pins `names` in `path`, and with `commit` commit them.
 
     `regenerate` gets the previous and new release or commit of each moved pin once `path` is written,
-    and returns the files it rewrote, which `--commit` commits with `path`.
+    and returns the files it rewrote, which `commit` commits with `path`.
     """
-    args = _parse_args(argv)
     try:
-        if args.commit:
+        if commit:
             _require_clean(path.parent)
         original = path.read_text(encoding="utf-8")
         data = _object(json.loads(original), str(path))
@@ -620,16 +588,16 @@ def main(
         # Pins of one upstream, such as a disk and its AMI, share the SHA256SUMS of a release.
         signed_sums = functools.cache(_signed_sums)
         updates: list[tuple[str, str, str]] = []
-        for name in _selected_names(args, data):
+        for name in names:
             spec = _object(data.get(name), f"{name} in {path}")
             # A git pin has a `ref`. A URL pin has a `url`, which its download URLs start with.
             # Every other pin is a GitHub release.
             if "ref" in spec:
-                change = _bump_ref(name, spec)
+                change = _update_ref(name, spec)
             elif "url" in spec:
-                change = _bump_url(name, spec, path.parent, signed_sums)
+                change = _update_url(name, spec, path.parent, signed_sums)
             else:
-                change = _bump_tool(name, spec, python_minor, releases)
+                change = _update_release(name, spec, python_minor, releases)
             if change is not None:
                 updates.append((name, *change))
         content = json.dumps(data, indent=2) + "\n"
@@ -638,11 +606,11 @@ def main(
         try:
             regenerated = regenerate({name: (previous, new) for name, previous, new in updates})
         except BaseException:
-            # A second bump would find the pins up to date and skip `regenerate`. Restore the previous
+            # A second update would find the pins up to date and skip `regenerate`. Restore the previous
             # pins, so that it moves them and runs `regenerate` again.
             atomic_write_text(path, original)
             raise
-        if args.commit and updates:
+        if commit and updates:
             _commit(path, updates, regenerated)
     except (
         OSError,
@@ -652,4 +620,4 @@ def main(
         urllib.error.URLError,
         http.client.HTTPException,
     ) as error:
-        fail(f"bump: {error}")
+        fail(f"update: {error}")

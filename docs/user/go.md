@@ -212,11 +212,11 @@ Add a pin for the Go version to `tine.lock.json`, without digests:
 }
 ```
 
-The pattern matches the Go 1.27 releases in the release list on go.dev. Run `tine bump` to move the pin to
+The pattern matches the Go 1.27 releases in the release list on go.dev. Run `tine update` to move the pin to
 the newest of them and fill in the digests and sizes:
 
 ```sh
-tine bump --tool go
+tine update go
 ```
 
 ```
@@ -258,8 +258,8 @@ go.package(
 - The toolchain runs inside the box, so Buck downloads the release for the box's architecture. go then
   cross-compiles for the target architecture, as the box's `go` does.
 - `buck run :go -- version` runs the pinned `go`.
-- `bump` keeps the pin on the releases that the pattern matches. Change the pattern, such as to
-  `"go1\\.28\\.[0-9]+"`, and run `bump` again to move to another minor version.
+- `tine update` keeps the pin on the releases that the pattern matches. Change the pattern, such as to
+  `"go1\\.28\\.[0-9]+"`, and run `tine update go` again to move to another minor version.
 
 ## Building with the Go version that a project names
 
@@ -311,25 +311,24 @@ The build fails when:
 
 `catalog/pins.json` pins one release of every minor version in `versions` under the name of the
 `go.releases` target, and `catalog/snapshot/go/go.json` contains the URL, sha256 and size of the archives of
-the pinned releases.
-`refresh-catalog` writes them from go.dev's release list, so the refresh downloads no archive.
-Advance the Go releases to move every minor version to its newest patch release, and to add the minor
-versions that Go released since the last advance:
+the pinned releases. `tine lock` writes the snapshot from go.dev's release list, so it downloads no archive.
+Move every minor version to its newest patch release, and add the minor versions that Go released since the
+last update:
 
 ```sh
-tine buck run tine//tools:refresh-catalog -- --go --advance
+tine update go.releases
 ```
 
-`--go` refreshes the Go releases and nothing else, unless `--box` also selects boxes. Without `--go`,
-`--advance` also moves the repository pins. `--box` without `--go` doesn't refresh the Go releases.
+`tine lock --go` locks the Go releases and nothing else, unless `--box` also selects boxes. `--box` without
+`--go` doesn't lock the Go releases.
 
-- An advance rebuilds every project that builds with a minor version whose release moved.
-- `verify-catalog` fails when go.dev lists another sha256 or size for a pinned release, or no longer lists
+- An update rebuilds every project that builds with a minor version whose release moved.
+- `tine lock --check` fails when go.dev lists another sha256 or size for a pinned release, or no longer lists
   it.
 
 A project that declares its own `catalog` cell declares `go.releases` in it to build with
-`catalog//:go.releases`, and advances the Go releases with `--go --advance` to pin them in the cell's
-`pins.json` and write the cell's `snapshot/go/go.json`:
+`catalog//:go.releases`, and runs `tine update go.releases` to pin the releases in the cell's `pins.json` and
+write the cell's `snapshot/go/go.json`:
 
 ```Starlark
 load("@tine//go:defs.bzl", "go")

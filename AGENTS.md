@@ -53,8 +53,8 @@ Cell layout and architecture: [the design plan](docs/design/architecture.md). Us
 - **Tests:** `buck test tine//...`, or one suite: `buck test tine//image:test`. Anything needing an example
   image carries the `image` label, the boot smokes additionally `vm`; `--exclude image` is the
   seconds-long half that `check` runs, `--include image` the rest, which CI runs as its own step.
-- **Catalog lock:** `buck run tine//tools:refresh-catalog`; `tools:verify-catalog` asserts the committed
-  lock matches.
+- **Catalog lock:** `tine lock` writes the catalog snapshots and box locks from the pins; `tine lock --check`
+  asserts the committed lock matches. `tine update` moves the pins.
 - **Example image digests:** `examples/image:reproducibility-test` asserts the digests committed in
   `examples/image/expected.json`, and on a failure writes `actual.<arch>.json` beside it; `buck run
   tine//examples/image:refresh-expected` accepts them (usually with `--amend`). The digests are those of

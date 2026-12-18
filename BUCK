@@ -27,12 +27,11 @@ export_file(
     visibility = ["//bin/..."],
 )
 
-# github:configure-test checks the copies of the workflows that `tine github` writes into projects.
+# github:configure-test checks the copy of the update workflow that `tine github` writes into projects.
 filegroup(
     name = "workflows",
     srcs = [
-        ".github/workflows/bump.yml",
-        ".github/workflows/refresh-catalog.yml",
+        ".github/workflows/update.yml",
     ],
     visibility = ["//github:"],
 )

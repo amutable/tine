@@ -103,7 +103,8 @@ def _koji_pin(group: str, koji_compose: str, proxy: str | None) -> RepositoryPin
 
     koji deletes a compose after two weeks, so `proxy` can name a distro-snapshot cache, which serves
     and keeps https://<host>/<path> as <proxy>/<host>/<path>. Builds and locks then fetch from the
-    proxy, while refresh-catalog --advance still asks koji, as the proxy refuses the files that change.
+    proxy. `tine update` reads the compose list and STATUS files from koji, because the proxy refuses
+    files that change.
     """
     if proxy != None and not koji_compose.startswith("https://"):
         fail("fedora.release takes a proxy only for an https:// koji_compose: {}".format(group))

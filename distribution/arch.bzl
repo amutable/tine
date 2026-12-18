@@ -99,7 +99,7 @@ def _release(
     Every repository shares one archive pin, so the release stays internally consistent: core and
     extra are only guaranteed to solve together when they come from the same day. Overriding the
     mirrors is therefore all or nothing, since a release with one repository off the pin would
-    have refresh-catalog advance its siblings past it.
+    have `tine update` advance its siblings past it.
     """
     _check_name(name)
     unknown = [component for component in repository_urls if component not in _COMPONENTS]

@@ -136,7 +136,7 @@ def _release(
 
     All components share one archive pin. Packages from `main` and `contrib` are only guaranteed
     to install together when the two components come from the same timestamp. `repository_urls`
-    must therefore override every component or none. With a partial override, refresh-catalog
+    must therefore override every component or none. With a partial override, `tine update`
     would advance the pinned components and leave the overridden components behind.
     """
     _check_name(name)

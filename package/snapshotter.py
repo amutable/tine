@@ -3,7 +3,7 @@
 
 """Pin one repository's build metadata, and list the packages that pinned metadata describes.
 
-Refresh runs a driver on the host to pin the metadata files that a build downloads to recreate the
+`tine lock` runs a driver on the host to pin the metadata files that a build downloads to recreate the
 repository. A build runs the same driver offline on those files to list every package of the
 repository, keyed by the checksum the build fetches it by. A package system's driver only parses its
 own metadata format. The downloads, the merge of duplicate packages, the JSON output and the command
@@ -196,7 +196,7 @@ def run[T](
     `--out` stays on the command line rather than in the spec: a repository publishes its
     `[snapshot]` sub-target as something to run, and the caller chooses where the result is written.
     `--repository` is on the command line too: the build reuses the spec file of the `[snapshot]`
-    sub-target, and refresh runs that sub-target before the repository has a snapshot to materialize.
+    sub-target, and `tine lock` runs that sub-target before the repository has a snapshot to materialize.
     """
     parser = argparse.ArgumentParser(prog=prog)
     specs.add_argument(parser)
@@ -213,6 +213,6 @@ def run[T](
         if args.repository is not None:
             json.dump(inventory(spec, args.repository), output, sort_keys=True)
         else:
-            # Indented and sorted, so a refresh changes as few committed lines as possible.
+            # Indented and sorted, so a lock changes as few committed lines as possible.
             json.dump({"metadata": snapshot(spec)}, output, indent=2, sort_keys=True)
             output.write("\n")

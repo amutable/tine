@@ -18,7 +18,8 @@ what Actions sets around the run: GITHUB_REPOSITORY as the repository to work on
 GITHUB_RUN_ID to link back to it, and GITHUB_REF_NAME as the branch the pull request goes against. The
 workflow sets GH_TOKEN, which gh reads.
 
-`tine github pull-request` runs it with the gh that tine pins. git comes from the host.
+`tine github pull-request` runs it with the gh that tine pins. git comes from the host. `tine github update`
+makes one change for each update group of tine.toml, each with its own label, branch and pull request.
 """
 
 import argparse
@@ -151,7 +152,7 @@ def report_failure(name: str, label: str, repository: str) -> str:
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.description = __doc__.splitlines()[0]
-    parser.add_argument("--name", required=True, help="what this run is, e.g. bump")
+    parser.add_argument("--name", required=True, help="what this run is, e.g. lock-boxes")
     parser.add_argument("--label-description", required=True, help="what the label bot-<name> means")
     parser.add_argument("--command", required=True, metavar="COMMAND", help="how to make the change")
     parser.add_argument(
@@ -162,43 +163,82 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def run(args: argparse.Namespace, program: str) -> None:
-    """Make the change that `args` describe, and open its pull request with the gh `program`."""
+def _setup(program: str) -> str:
+    """Point this module at the gh `program`, and return the repository that the workflow runs in."""
     if os.environ.get("GITHUB_ACTIONS") != "true":
         fail("pull-request runs in a GitHub Actions workflow, which sets the variables that it reads")
     global GH
     GH = program
-
     repository = os.environ["GITHUB_REPOSITORY"]
     # gh reads the repository from the environment, so put it there once for every child below.
     os.environ["GH_REPO"] = repository
+    return repository
 
-    label = f"bot-{args.name}"
-    ensure_label(label, args.label_description)
+
+def change(
+    name: str, label_description: str, command: str, fail_note: str, repository: str
+) -> tuple[int, str | None, bool]:
+    """Make one change, and open its pull request or its failure issue.
+
+    Return the exit status of the command, the number of the pull request, and whether it is a draft.
+    """
+    label = f"bot-{name}"
+    ensure_label(label, label_description)
     if blocked(label):
-        return
+        return 0, None, False
 
-    before, status = commit_change(args.command)
+    before, status = commit_change(command)
     if before is None:
         # Nothing committed is nothing to open, which is what the issue is for. Anything else
         # failing - a missing variable, a gh that cannot talk to the API - is this driver or its
         # workflow being wrong, and belongs in a traceback rather than in an issue.
         if status:
-            print(f"::notice::opened {report_failure(args.name, label, repository)}")
-            raise SystemExit(status)
-        print(f"::notice::{args.name} found nothing to change")
-        return
+            print(f"::notice::opened {report_failure(name, label, repository)}")
+        else:
+            print(f"::notice::{name} found nothing to change")
+        return status, None, False
 
-    note = (args.command_fail_note or f"The command failed with exit status {status}.") if status else ""
-    pull_request = open_pull_request(args.name, label, before, repository, note)
+    note = (fail_note or f"The command failed with exit status {status}.") if status else ""
+    pull_request = open_pull_request(name, label, before, repository, note)
     # A draft is a run that went wrong, so it is worth an annotation rather than a line in a log.
     kind = "::warning::opened draft" if note else "::notice::opened"
     print(f"{kind} #{pull_request}")
+    return status, pull_request, bool(note)
+
+
+def run(args: argparse.Namespace, program: str) -> None:
+    """Make the change that `args` describe, and open its pull request with the gh `program`."""
+    repository = _setup(program)
+    status, pull_request, draft = change(
+        args.name, args.label_description, args.command, args.command_fail_note, repository
+    )
     # What a caller with something left to do about the pull request reads.
     step_output = os.environ.get("GITHUB_OUTPUT")
-    if step_output:
+    if pull_request is not None and step_output:
         with Path(step_output).open("a") as handle:
-            handle.write(f"pull-request={pull_request}\ndraft={str(bool(note)).lower()}\n")
+            handle.write(f"pull-request={pull_request}\ndraft={str(draft).lower()}\n")
     # Whatever failed fails the run as well, after the draft is open: a job that goes green is one
     # nobody looks at. Zero when nothing did.
     raise SystemExit(status)
+
+
+def run_each(changes: list[tuple[str, str]], label_description: str, program: str) -> None:
+    """Make each change of `changes`, a list of names and commands, with its own pull request."""
+    repository = _setup(program)
+    statuses = []
+    start = git("rev-parse", "HEAD")
+    for name, command in changes:
+        try:
+            status, _, _ = change(name, label_description, command, "", repository)
+        except (subprocess.CalledProcessError, SystemExit) as error:
+            # A gh or git command that fails for one change, such as a push that GitHub refuses, must not
+            # stop the changes after it.
+            print(f"::error::{name}: {error}")
+            status = 1
+        statuses.append(status)
+        # Each change starts from the commit that the workflow checked out. The reset keeps untracked files,
+        # because a project that ignores buck-out only in .git/info/exclude has an untracked buck-out on a
+        # runner.
+        git("reset", "--hard", start)
+    # The run fails with the status of the first change that failed, after every change ran.
+    raise SystemExit(next((status for status in statuses if status), 0))

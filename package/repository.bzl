@@ -54,7 +54,7 @@ def snapshot_data(snapshot: ArtifactValue, id: str) -> dict:
     """Read one repository's committed snapshot."""
     data = snapshot.read_json()
     if type(data) != type({}):
-        fail("repository '{}' snapshot is not an object; run refresh-catalog".format(id))
+        fail("repository '{}' snapshot is not an object; run `tine lock`".format(id))
     return data
 
 def _retained_transports(id: str, box_locks: list[ArtifactValue]) -> dict[str, dict]:
@@ -146,7 +146,7 @@ def _materialize_pinned_impl(
 ) -> list[Provider]:
     metadata = snapshot_data(snapshot, id).get("metadata")
     if not metadata:
-        fail("repository '{}' is not locked yet (snapshot missing or empty); run refresh-catalog".format(id))
+        fail("repository '{}' is not locked yet (snapshot missing or empty); run `tine lock`".format(id))
 
     tree = {path: actions.write(path, content) for path, content in metadata["inline"].items()}
     for file in metadata["files"]:
@@ -346,7 +346,7 @@ PackageRepositoryInfo = provider(
         # When the pinned snapshot was published, ISO 8601 in UTC; None for a rolling repository.
         "pinned_at": provider_field(str | None, default = None),
         # The fingerprints of the keys one of which must have signed each package, each with its
-        # committed key file, or None until refresh-catalog has fetched it. Empty for a local
+        # committed key file, or None until `tine lock` has fetched it. Empty for a local
         # repository: what is built here is unsigned and vouched for by Buck.
         "signing_keys": provider_field(dict[str, Artifact | None], default = {}),
     },
@@ -384,7 +384,7 @@ ConfiguredPackageRepositoryInfo = record(
 
 # What every remote repository declares, whichever package system owns it.
 _REMOTE_REPOSITORY_ATTRS = {
-    # All of them, so refresh-catalog can update them all at once
+    # All of them, so `tine lock` can update them all at once
     "architectures": attrs.list(attrs.string(), doc = "the architectures the mirror serves"),
     "baseurl": attrs.string(doc = "the mirror URL, with " + BASEARCH + " wherever its layout names the architecture"),
     "box_locks": attrs.list(
@@ -402,13 +402,13 @@ _REMOTE_REPOSITORY_ATTRS = {
     "signing_key_files": attrs.list(
         attrs.source(),
         default = [],
-        doc = "the declared signing keys refresh-catalog has fetched so far, one file per fingerprint",
+        doc = "the declared signing keys `tine lock` has fetched so far, one file per fingerprint",
     ),
     "signing_keys": attrs.dict(
         attrs.string(),
         attrs.string(),
         default = {},
-        doc = "fingerprint of each key that may sign this repository's packages, and where refresh-catalog fetches it",
+        doc = "fingerprint of each key that may sign this repository's packages, and where `tine lock` fetches it",
     ),
     "snapshot": attrs.option(attrs.source(), default = None),
     "snapshot_spec": attrs.dict(
@@ -634,7 +634,7 @@ def _snapshot_specs(
     if reserved:
         fail("remote_repository: {} are supplied by the neutral spec".format(reserved))
 
-    # per-architecture specs/subtargets so that refresh-catalog can produce all locks from a single build
+    # per-architecture specs/subtargets so that `tine lock` can produce all locks from a single build
     return {
         served_arch: ctx.actions.write_json(
             "{}.snapshot.spec.json".format(served_arch),
@@ -688,7 +688,7 @@ RepositoryPin = record(
     # The key of the snapshot in the catalog's pins.json, from pin_key(). Repositories of one group move
     # together.
     group = field(str),
-    # What refresh-catalog reads back to advance the pin, under the namespace its system owns.
+    # What `tine update` reads back to advance the pin, under the namespace its system owns.
     metadata = field(dict[str, str]),
     # When the pinned snapshot was published, ISO 8601 in UTC, for a verifier to judge key expiry
     # as of then rather than as of the build: a pin freezes the trust data, so the clock goes with it.
@@ -711,9 +711,9 @@ def declare_remote_repository(
     """Declare a remote repository backed by its optional package-relative snapshot.
 
     A repository is named either by a plain `baseurl` or by a pin. The latter composes the base URL from
-    a mirror publishing immutable snapshots and records what refresh-catalog advances. Only a mirror
+    a mirror publishing immutable snapshots and records what `tine update` advances. Only a mirror
     whose metadata never changes keeps a committed snapshot buildable. The repository reads the pin from
-    the catalog's pins.json, and refresh-catalog moves it there. Either URL can
+    the catalog's pins.json, and `tine update` moves it there. Either URL can
     contain the BASEARCH placeholder. Without it, the same URL serves every architecture: OBS serves them
     all from a single index, Debian names each in an index path of its snapshot spec.
 
@@ -731,7 +731,7 @@ def declare_remote_repository(
         fail("{} requires the architectures its mirror serves: {}".format(what, name))
     url = pin.baseurl if pin != None else baseurl
 
-    # The lock of each architecture, None until refresh-catalog has written one. A repository
+    # The lock of each architecture, None until `tine lock` has written one. A repository
     # declared but never refreshed still analyzes; installing from it or resolving against it fails.
     locks = {}
     for arch in architectures:
@@ -860,7 +860,7 @@ def _select_package_artifacts_impl(
 
         if rid not in by_repo or checksum not in by_repo[rid]:
             fail(
-                ("{} ({}/{}) is absent from the pinned repository package pool; " + "run refresh-catalog").format(package_id, rid, checksum),
+                ("{} ({}/{}) is absent from the pinned repository package pool; " + "run `tine lock`").format(package_id, rid, checksum),
             )
         package = by_repo[rid][checksum]
         selected.setdefault(rid, {})[_closure_name(package.name, checksum, suffix)] = package.artifact
@@ -868,7 +868,7 @@ def _select_package_artifacts_impl(
     # Layering must be clean, otherwise the resolution is incompatible or the committed locks went out of sync.
     if below:
         fail(
-            "{}: the layer below has {} that the transaction does not. Either a lock is outdated (run refresh-catalog), or resolving both package lists together picked other packages (set layered=False)".format(
+            "{}: the layer below has {} that the transaction does not. Either a lock is outdated (run `tine lock`), or resolving both package lists together picked other packages (set layered=False)".format(
                 name,
                 ", ".join(sorted(below.values())),
             ),
@@ -1013,7 +1013,7 @@ def check_repository(owner: str, repository: Dependency) -> None:
         fail("{}: repository '{}' has no base URL".format(owner, rid))
     missing = [fingerprint for fingerprint, file in repo.signing_keys.items() if file == None]
     if missing:
-        fail("{}: repository '{}': signing key(s) {} are not in the catalog yet; run refresh-catalog".format(owner, rid, missing))
+        fail("{}: repository '{}': signing key(s) {} are not in the catalog yet; run `tine lock`".format(owner, rid, missing))
 
 def configure_repository(
     ctx: AnalysisContext,
