@@ -2107,9 +2107,9 @@ def before_shim(root: Path, settings: dict[str, dict[str, object]], isolation: s
     refresh_project_buckconfig(root, buckconfig_overrides(settings, config_path(root)))
     config = read_project_buckconfig(root)
     ensure_buck2_binary(settings, wrapper_cell_root())
-    # HACK: `--no-remote-cache` does not keep `download_file` from probing the CAS, and Buck retries a
-    # cache that is not serving yet for 45s before it gives up on the probe. Temporarily disable the
-    # cache setting to work around. Fix in https://github.com/facebook/buck2/pull/1579
+    # `--no-remote-cache` does not keep `download_file` from probing the CAS, and Buck retries a
+    # cache that is not serving yet for 45s before it gives up on the probe. So disable the
+    # cache setting for the shim itself.
     refresh_local_buckconfig(
         root, collect_project_ignores(root, config, [], {}), None, prefixes=version_tag_prefixes(config)
     )
