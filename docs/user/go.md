@@ -309,10 +309,12 @@ The build fails when:
 - the catalog contains no release of the minor version that `.go-version` names;
 - `.go-version` names a newer patch release than the catalog contains.
 
-`catalog/snapshot/go/go.json` contains the URL, sha256 and size of the archives of every release.
-`refresh-catalog` writes it from go.dev's release list, so the refresh downloads no archive. Advance the
-Go releases to move every minor version to its newest patch release, and to add the minor versions that Go
-released since the last advance:
+`catalog/pins.json` pins one release of every minor version in `versions` under the name of the
+`go.releases` target, and `catalog/snapshot/go/go.json` contains the URL, sha256 and size of the archives of
+the pinned releases.
+`refresh-catalog` writes them from go.dev's release list, so the refresh downloads no archive.
+Advance the Go releases to move every minor version to its newest patch release, and to add the minor
+versions that Go released since the last advance:
 
 ```sh
 tine buck run tine//tools:refresh-catalog -- --go --advance
@@ -322,12 +324,12 @@ tine buck run tine//tools:refresh-catalog -- --go --advance
 `--advance` also moves the repository pins. `--box` without `--go` doesn't refresh the Go releases.
 
 - An advance rebuilds every project that builds with a minor version whose release moved.
-- `verify-catalog` fails when go.dev lists another sha256 or size for a release in the snapshot, or no
-  longer lists it.
+- `verify-catalog` fails when go.dev lists another sha256 or size for a pinned release, or no longer lists
+  it.
 
 A project that declares its own `catalog` cell declares `go.releases` in it to build with
-`catalog//:go.releases`, and advances the Go releases with `--go --advance` to write the cell's
-`snapshot/go/go.json`:
+`catalog//:go.releases`, and advances the Go releases with `--go --advance` to pin them in the cell's
+`pins.json` and write the cell's `snapshot/go/go.json`:
 
 ```Starlark
 load("@tine//go:defs.bzl", "go")

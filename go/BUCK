@@ -36,7 +36,8 @@ python.binary(
     deps = [":goversion", "//:specs", "//:util"],
 )
 
-# refresh-catalog runs this driver on the host through a go.releases target's [snapshot] sub-target.
+# refresh-catalog runs this driver on the host through a go.releases target's [snapshot] and [advance]
+# sub-targets.
 python.binary(
     name = "releases",
     main = "releases.py",

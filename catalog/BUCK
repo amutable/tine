@@ -58,8 +58,8 @@ debian.release(
 )
 
 # A go_package whose toolchain is go.releases builds with the release of the minor version that the
-# project's .go-version names. refresh-catalog --advance writes the newest patch release of every minor
-# version from Go 1.21 on into the snapshot.
+# project's .go-version names. refresh-catalog --advance pins the newest patch release of every minor
+# version from Go 1.21 on in pins.json.
 go.releases(
     name = "go.releases",
     visibility = ["PUBLIC"],

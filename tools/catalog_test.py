@@ -15,6 +15,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast, override
 from unittest import mock
@@ -51,6 +52,23 @@ def two_architectures(snapshot: str) -> catalog.Pin:
         arm64=snapshot.replace("$basearch", "aarch64"),
         x86_64=snapshot.replace("$basearch", "x86_64"),
     )
+
+
+def git(tracked: bool) -> Callable[..., subprocess.CompletedProcess[str]]:
+    """Stand in for the git commands that check whether the project's repository contains a pins.json.
+
+    The project and the pins.json share a top level. check-ignore reports the pins.json as ignored when
+    `tracked` is false.
+    """
+
+    def run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        succeeds = command[1] == "rev-parse" or (command[1] == "check-ignore" and not tracked)
+        return subprocess.CompletedProcess(command, 0 if succeeds else 1, "/project\n")
+
+    return run
+
+
+tracked_git = git(tracked=True)
 
 
 class TestCheckout(unittest.TestCase):
@@ -100,16 +118,9 @@ class Advance(unittest.TestCase):
 
         `tracked` says whether git reports the pins.json as part of the project's repository.
         """
-
-        def git(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
-            # The project and the pins.json share a top level. check-ignore reports the pins.json as
-            # ignored when it isn't part of the repository.
-            succeeds = command[1] == "rev-parse" or (command[1] == "check-ignore" and not tracked)
-            return subprocess.CompletedProcess(command, 0 if succeeds else 1, "/project\n")
-
         with (
             tempfile.TemporaryDirectory() as scratch,
-            mock.patch.object(catalog.subprocess, "run", side_effect=git),
+            mock.patch.object(catalog.subprocess, "run", side_effect=git(tracked)),
         ):
             pin_file = Path(scratch) / "pins.json"
             data = {key: {"snapshot": snapshot} for key, snapshot in pins.items()}
@@ -334,20 +345,59 @@ class Plan(unittest.TestCase):
         )
 
 
-class RegenerateGoReleases(unittest.TestCase):
-    def test_advances_the_snapshot_only_when_asked(self) -> None:
-        for advance, arguments in [(False, ()), (True, ("--advance",))]:
+class GoReleases(unittest.TestCase):
+    def test_regenerates_the_archives_of_the_pinned_releases(self) -> None:
+        # The regenerate phase must run a go.releases target's [snapshot] sub-target,
+        # so that the snapshot contains the archives of the pinned releases, and write the output to
+        # the target's snapshot file.
+        with (
+            mock.patch.object(catalog, "_signing_keys", return_value=iter(())),
+            mock.patch.object(catalog, "_served_architectures", return_value={}),
+            mock.patch.object(catalog, "_run", return_value="{}\n") as run,
+        ):
+            regenerated = list(catalog._regenerate(Path("catalog"), [], [], ["catalog//:go.releases"]))
+        self.assertEqual(regenerated, [(Path("catalog/snapshot/go/go.json"), "{}\n")])
+        run.assert_called_once_with("catalog//:go.releases[snapshot]")
+
+    def test_reads_the_pin_key_from_the_metadata(self) -> None:
+        # go.releases records the key that pin_key() in package/pins.bzl makes of its name in its
+        # `tine.pin` metadata. Check that _pin_key() returns the key from the metadata.
+        target = "catalog//go:go.releases"
+        out = json.dumps({target: {"metadata": {"tine.pin": target}}})
+        catalog._pin_key.cache_clear()
+        with mock.patch.object(catalog, "buck_output", return_value=out):
+            self.assertEqual(catalog._pin_key(target), target)
+        catalog._pin_key.cache_clear()
+
+    def test_an_advance_writes_the_releases_into_pins_json(self) -> None:
+        # _advance_go_releases() must run the [advance] sub-target and write the release list that it
+        # prints into pins.json under the target's key, leaving the other pins as they are. A second run
+        # that prints the same list must leave the file alone and report that nothing moved.
+        with tempfile.TemporaryDirectory() as scratch:
+            pin_file = Path(scratch) / "pins.json"
+            pins = {"arch.rolling": {"snapshot": "2026/12/12"}, "go.releases": {"versions": ["go1.26.9"]}}
+            pin_file.write_text(json.dumps(pins))
             with (
-                self.subTest(advance=advance),
-                mock.patch.object(catalog, "_signing_keys", return_value=iter(())),
-                mock.patch.object(catalog, "_served_architectures", return_value={}),
-                mock.patch.object(catalog, "_run", return_value="{}\n") as run,
+                mock.patch.object(catalog.subprocess, "run", side_effect=tracked_git),
+                mock.patch.object(catalog, "_run", return_value='["go1.26.10", "go1.27.1"]\n') as run,
+                mock.patch.object(catalog, "_pin_key", return_value="go.releases"),
             ):
-                regenerated = list(
-                    catalog._regenerate(Path("catalog"), [], [], ["catalog//:go.releases"], advance)
+                moved = catalog._advance_go_releases(
+                    catalog._Checkout(), ["catalog//:go.releases"], pin_file
                 )
-                self.assertEqual(regenerated, [(Path("catalog/snapshot/go/go.json"), "{}\n")])
-                run.assert_called_once_with("catalog//:go.releases[snapshot]", *arguments)
+                self.assertEqual(moved, 1)
+                run.assert_called_once_with("catalog//:go.releases[advance]")
+                self.assertEqual(
+                    json.loads(pin_file.read_text()),
+                    {
+                        "arch.rolling": {"snapshot": "2026/12/12"},
+                        "go.releases": {"versions": ["go1.26.10", "go1.27.1"]},
+                    },
+                )
+                moved = catalog._advance_go_releases(
+                    catalog._Checkout(), ["catalog//:go.releases"], pin_file
+                )
+                self.assertEqual(moved, 0)
 
 
 if __name__ == "__main__":

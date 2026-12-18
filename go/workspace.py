@@ -40,9 +40,9 @@ _COMMENT = re.compile(r"(?:^|\s)//")
 
 
 class Spec(TypedDict):
-    # The committed snapshot of the go_package's go.releases toolchain, or None when the toolchain is
+    # The releases that the go_package's go.releases toolchain pins, or None when the toolchain is
     # something else.
-    snapshot: str | None
+    releases: list[str] | None
     # The directory of the go.mod to build, relative to src. Unset selects the outermost go.mod.
     module_root: str | None
     # The target, named in whatever this refuses.
@@ -152,20 +152,20 @@ def resolve_workspace(target: str, source: Path, module_root: str | None = None)
     }
 
 
-def snapshot_releases(target: str, snapshot: Path) -> dict[str, str]:
-    """Return the release of each minor version in a go.releases snapshot, keyed by the minor version."""
+def pinned_releases(target: str, pinned: list[str]) -> dict[str, str]:
+    """Return the release of each minor version that a go.releases target pins, keyed by minor version."""
     releases: dict[str, str] = {}
-    for release in json.loads(snapshot.read_text(encoding="utf-8")):
+    for release in pinned:
         parsed = goversion.patch_release(release)
         if parsed is None:
             fail(
-                f"go_package {target}: its go.releases snapshot names {release!r}, "
+                f"go_package {target}: its go.releases toolchain pins {release!r}, "
                 "not a release such as go1.26.10"
             )
         minor = f"{parsed[0]}.{parsed[1]}"
         if minor in releases:
             fail(
-                f"go_package {target}: its go.releases snapshot names {releases[minor]} and {release}, two "
+                f"go_package {target}: its go.releases toolchain pins {releases[minor]} and {release}, two "
                 f"releases of Go {minor}"
             )
         releases[minor] = release
@@ -210,7 +210,7 @@ def go_version(target: str, source: Path, root: str, releases: dict[str, str]) -
         # project that names an older patch release builds with the newer one that the go.releases
         # target declares, so that its binaries contain those fixes. A .go-version without a patch
         # version, such as 1.26 or 1.26rc1, names no release newer than a declared patch release.
-        # snapshot_releases() accepts only patch releases, such as go1.26.10. The text after the last
+        # pinned_releases() accepts only patch releases, such as go1.26.10. The text after the last
         # dot of a release is therefore its patch number.
         if patch is not None and int(patch) > int(release.rpartition(".")[2]):
             fail(
@@ -229,10 +229,15 @@ def main(argv: list[str] | None = None) -> None:
     spec = specs.parse(Spec, "go-workspace", argv)
     source = Path(spec["src"])
     workspace = resolve_workspace(spec["name"], source, spec["module_root"])
-    snapshot = spec["snapshot"]
+    pinned = spec["releases"]
     release = None
-    if snapshot is not None:
-        releases = snapshot_releases(spec["name"], Path(snapshot))
+    if pinned is not None:
+        if not pinned:
+            fail(
+                f"go_package {spec['name']}: its go.releases toolchain pins no release in the catalog's "
+                "pins.json; pin them with `tine buck run tine//tools:refresh-catalog -- --go --advance`"
+            )
+        releases = pinned_releases(spec["name"], pinned)
         release = go_version(spec["name"], source, workspace["root"], releases)
     output = {**workspace, "go_version": release}
     Path(spec["out"]).write_text(json.dumps(output, sort_keys=True) + "\n", encoding="utf-8")

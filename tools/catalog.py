@@ -8,8 +8,9 @@ the catalog's pins.json to the newest snapshot: an rpmrepo gateway enumerates th
 Archive publishes a tree per day and records when it last finished one, and the Debian archive lists
 every timestamp it holds. Repositories of one pin group advance together, and rolling back means
 editing the pin.
-A go.releases snapshot pins one Go release per minor version. An advance snapshots the newest patch
-release of every minor version from Go 1.21 on that go.dev lists.
+A go.releases target pins one Go release per minor version in pins.json, and its snapshot contains the
+archives of those releases. An advance pins the newest patch release of every minor version from Go 1.21
+on that go.dev lists.
 
 Remote box-lock entries retain their package transports, so a repository's package pool keeps
 the committed box available after its repodata advances.
@@ -27,6 +28,7 @@ import argparse
 import base64
 import contextlib
 import difflib
+import functools
 import itertools
 import json
 import subprocess
@@ -432,6 +434,29 @@ def _advance_snapshots(checkout: _Checkout, catalog: str, selected: list[str], p
     return advanced
 
 
+@functools.cache
+def _pin_key(target: str) -> str:
+    """The key in pins.json of the pin that the go.releases `target` reads, from its metadata."""
+    out = buck_output("uquery", "--json", "--output-attribute=^metadata$", target)
+    return cast(str, json.loads(out)[target]["metadata"][PIN_GROUP])
+
+
+def _advance_go_releases(checkout: _Checkout, go_releases: list[str], pin_file: Path) -> int:
+    """Pin the newest patch release of every minor version for each selected go.releases target.
+
+    Returns how many pins moved.
+    """
+    data = json.loads(pin_file.read_text(encoding="utf-8"))
+    moved = 0
+    for target in go_releases:
+        print(f"==> advancing {_name_of(target)} (via {target}[advance])", file=sys.stderr)
+        versions = json.loads(_run(f"{target}[advance]"))
+        if data.get(_pin_key(target), {}).get("versions") != versions:
+            _write_pin(checkout, pin_file, _pin_key(target), "versions", versions)
+            moved += 1
+    return moved
+
+
 def _declared_signing_keys(repositories: list[str]) -> dict[str, str]:
     """Where each signing key the given repositories declare is fetched from, by fingerprint."""
     out = buck_output(
@@ -574,7 +599,7 @@ def _plan(
 
 
 def _regenerate(
-    catalog_dir: Path, snapshots: list[str], resolves: list[str], go_releases: list[str], advance: bool
+    catalog_dir: Path, snapshots: list[str], resolves: list[str], go_releases: list[str]
 ) -> Iterator[tuple[Path, str]]:
     """Fetch keys, snapshot repositories and resolve boxes, yielding each result and where it belongs.
 
@@ -595,7 +620,7 @@ def _regenerate(
         print(f"==> snapshotting {_name_of(target)} (via {target}[snapshot])", file=sys.stderr)
         yield (
             catalog_dir / _go_releases_path(target),
-            _run(f"{target}[snapshot]", *(["--advance"] if advance else [])),
+            _run(f"{target}[snapshot]"),
         )
 
     for target in resolves:
@@ -655,7 +680,7 @@ def main(argv: list[str] | None = None) -> None:
         "--advance",
         action="store_true",
         help="first advance the selected repositories' pins to the newest snapshot their mirrors offer, "
-        "and the selected go.releases snapshots to the newest patch release of every minor version from "
+        "and the selected go.releases pins to the newest patch release of every minor version from "
         "Go 1.21 on",
     )
     p.add_argument(
@@ -679,7 +704,7 @@ def main(argv: list[str] | None = None) -> None:
     with contextlib.chdir(buck_output("root", "--kind", "project")) as _:
         catalog_dir, snapshots, resolves, go_releases = _plan(catalog, args.box, args.go)
         # Lazy: nothing is snapshotted until the loop below asks, after the pins have moved.
-        regenerated = _regenerate(catalog_dir, snapshots, resolves, go_releases, args.advance)
+        regenerated = _regenerate(catalog_dir, snapshots, resolves, go_releases)
         if not args.verify:
             checkout = _Checkout()
             # Every pinned target reads its pin from the catalog cell's pins.json, wherever the target is
@@ -689,6 +714,7 @@ def main(argv: list[str] | None = None) -> None:
             try:
                 if args.advance:
                     moved = _advance_snapshots(checkout, catalog, snapshots, pin_file)
+                    moved += _advance_go_releases(checkout, go_releases, pin_file)
                 for path, content in regenerated:
                     checkout.write(path, content)
             except BaseException:

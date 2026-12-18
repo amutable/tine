@@ -19,6 +19,15 @@ def pin_key(name: str) -> str:
 def has_pin(key: str) -> bool:
     return key in _PINS
 
+def pinned_versions(key: str) -> list[str]:
+    # A catalog declares a target, such as go.releases, before refresh-catalog --advance pins its first
+    # versions.
+    pin = _PINS.get(key, {"versions": []})
+    versions = pin.get("versions") if type(pin) == type({}) else None
+    if type(versions) != type([]) or [version for version in versions if type(version) != type("") or not version]:
+        fail("catalog//:pins.json pins {} to {!r}, which has no list of versions".format(key, pin))
+    return versions
+
 def pinned_snapshot(key: str) -> str:
     pin = _PINS.get(key)
     if pin == None:
