@@ -3,11 +3,12 @@
 # SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
 # SPDX-License-Identifier: MPL-2.0
 
-"""Snapshot the archives of the Go releases that a go.releases target declares.
+"""Snapshot the archives of the Go releases that a go.releases target pins, or advance the pins.
 
 refresh-catalog runs the snapshot through the target's `[snapshot]` sub-target and writes the output
-into the catalog. With `--advance`, the snapshot contains the newest patch release of every minor
-version from Go 1.21 on instead.
+into the catalog. The target's `[advance]` sub-target passes `--advance`, and the output is then the list
+of the newest patch release of every minor version from Go 1.21 on, which refresh-catalog writes into the
+catalog's pins.json.
 """
 
 import argparse
@@ -33,10 +34,9 @@ _FIRST_MINOR = (1, 21)
 
 
 class Spec(TypedDict):
-    # The committed snapshot.
-    current: str
     # Go's name for each architecture, keyed by tine's name for it.
     goarch: dict[str, str]
+    versions: list[str]
 
 
 def _object(value: object, what: str) -> dict[str, Any]:
@@ -113,11 +113,11 @@ def snapshot(
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="go-releases")
     specs.add_argument(parser)
-    parser.add_argument("--out", type=Path, required=True, help="snapshot path to write, or `-` for stdout")
+    parser.add_argument("--out", type=Path, required=True, help="path to write, or `-` for stdout")
     parser.add_argument(
         "--advance",
         action="store_true",
-        help="snapshot the newest patch release of every minor version from Go 1.21 on",
+        help="write the newest patch release of every minor version from Go 1.21 on instead of the archives",
     )
     args = parser.parse_args(argv)
     spec = specs.load(Spec, args.spec, prog="go-releases")
@@ -127,8 +127,14 @@ def main(argv: list[str] | None = None) -> None:
             return json.load(response)
 
     index = _list(with_retries(f"go-releases: {INDEX}", fetch), INDEX)
-    current = sorted(_object(json.loads(Path(spec["current"]).read_text(encoding="utf-8")), spec["current"]))
-    releases = advance(current, index) if args.advance else current
+    current = sorted(spec["versions"])
+    if not args.advance:
+        with text_destination(args.out) as output:
+            output.write(
+                json.dumps(snapshot(spec["goarch"], current, index), indent=2, sort_keys=True) + "\n"
+            )
+        return
+    releases = advance(current, index)
     committed = {}
     for release in current:
         parsed = goversion.patch_release(release)
@@ -142,7 +148,7 @@ def main(argv: list[str] | None = None) -> None:
         else:
             print(f"==> go-releases: advancing {previous} to {release}", file=sys.stderr)
     with text_destination(args.out) as output:
-        output.write(json.dumps(snapshot(spec["goarch"], releases, index), indent=2, sort_keys=True) + "\n")
+        output.write(json.dumps(releases) + "\n")
 
 
 if __name__ == "__main__":

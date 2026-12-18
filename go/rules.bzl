@@ -6,6 +6,7 @@
 load("//:specs.bzl", "specs")
 load("//box:defs.bzl", "box")
 load("//distribution:defs.bzl", "distribution")
+load("//package:pins.bzl", "pin_key", "pinned_versions")
 load("//platform:architecture.bzl", "architecture")
 load("//project:defs.bzl", "project")
 
@@ -25,16 +26,15 @@ GoPackageInfo = provider(
 GoReleasesInfo = provider(
     doc = "The Go releases that a go.releases target declares, for a go_package to pick its toolchain from.",
     fields = {
-        # The committed snapshot, which names one release per minor version.
-        "snapshot": provider_field(Artifact),
-        # A dynamic value whose GoToolchainsInfo contains the unpacked Go root of each release in the
-        # snapshot.
+        # A dynamic value whose GoToolchainsInfo contains the unpacked Go root of each pinned release.
         "toolchains": provider_field(DynamicValue),
+        # The pinned releases, one per minor version, as go.dev spells them.
+        "versions": provider_field(list[str]),
     },
 )
 
 GoToolchainsInfo = provider(
-    doc = "The unpacked Go root of each release in a go.releases snapshot.",
+    doc = "The unpacked Go root of each release that a go.releases target pins.",
     fields = {
         # The dictionary is keyed by the release as go.dev spells it, such as go1.26.10.
         "toolchains": provider_field(dict[str, Artifact]),
@@ -194,7 +194,7 @@ def _go_package_impl(ctx: AnalysisContext) -> list[Provider]:
                     "module_root": module_root,
                     "name": ctx.label.name,
                     "out": workspace.as_output(),
-                    "snapshot": releases.snapshot if releases != None else None,
+                    "releases": releases.versions if releases != None else None,
                     "src": src,
                 },
             ),
@@ -303,12 +303,20 @@ def go_releases_snapshot_path(name: str) -> str:
     """
     return "snapshot/go/{}.json".format(name.removesuffix(".releases"))
 
-def _go_toolchains_impl(actions: AnalysisActions, arch: str, snapshot: ArtifactValue, target: str, untar: RunInfo) -> list[Provider]:
+def _go_toolchains_impl(
+    actions: AnalysisActions,
+    arch: str,
+    snapshot: ArtifactValue,
+    target: str,
+    untar: RunInfo,
+    versions: list[str],
+) -> list[Provider]:
+    archives = snapshot.read_json()
     toolchains = {}
-    for release, archives in snapshot.read_json().items():
-        archive = archives.get(arch)
+    for release in versions:
+        archive = archives.get(release, {}).get(arch)
         if archive == None:
-            fail("go.releases {}: the snapshot contains no {} archive for {}".format(target, release, arch))
+            fail("go.releases {}: the snapshot contains no {} archive for {}; run refresh-catalog".format(target, release, arch))
         download = actions.declare_output(release + ".tar.gz")
         actions.download_file(download.as_output(), archive["url"], sha256 = archive["sha256"], size_bytes = archive["size"])
         unpacked = actions.declare_output(release, dir = True)
@@ -323,6 +331,7 @@ _go_toolchains = dynamic_actions(
         "snapshot": dynattrs.artifact_value(),
         "target": dynattrs.value(str),
         "untar": dynattrs.value(RunInfo),
+        "versions": dynattrs.value(list[str]),
     },
 )
 
@@ -332,19 +341,26 @@ def _go_releases_impl(ctx: AnalysisContext) -> list[Provider]:
     # write it.
     snapshot = ctx.attrs.snapshot if ctx.attrs.snapshot != None else ctx.actions.write_json("empty-snapshot.json", {})
     toolchains = ctx.actions.dynamic_output_new(
-        _go_toolchains(arch = ctx.attrs._arch, snapshot = snapshot, target = str(ctx.label.raw_target()), untar = ctx.attrs._untar[RunInfo]),
+        _go_toolchains(
+            arch = ctx.attrs._arch,
+            snapshot = snapshot,
+            target = str(ctx.label.raw_target()),
+            untar = ctx.attrs._untar[RunInfo],
+            versions = ctx.attrs.versions,
+        ),
     )
     spec = specs.args(
         ctx.actions,
         "snapshot.spec.json",
-        {"current": snapshot, "goarch": {arch: architecture.spelling(arch, "go") for arch in architecture.ARCHITECTURES}},
+        {"goarch": {arch: architecture.spelling(arch, "go") for arch in architecture.ARCHITECTURES}, "versions": ctx.attrs.versions},
     )
     run_snapshot = [DefaultInfo(), RunInfo(args = cmd_args(ctx.attrs._snapshot[RunInfo], spec))]
+    run_advance = [DefaultInfo(), RunInfo(args = cmd_args(ctx.attrs._snapshot[RunInfo], spec, "--advance"))]
 
     # The default outputs of go.releases are empty, so building go.releases runs no download.
     return [
-        DefaultInfo(sub_targets = {"snapshot": run_snapshot}),
-        GoReleasesInfo(snapshot = snapshot, toolchains = toolchains),
+        DefaultInfo(sub_targets = {"advance": run_advance, "snapshot": run_snapshot}),
+        GoReleasesInfo(toolchains = toolchains, versions = ctx.attrs.versions),
     ]
 
 _go_releases = rule(
@@ -352,6 +368,7 @@ _go_releases = rule(
     attrs = {
         "labels": attrs.list(attrs.string(), default = []),
         "snapshot": attrs.option(attrs.source(), default = None, doc = "the committed URL, sha256 and size of each release's archive, per architecture"),
+        "versions": attrs.list(attrs.string(), default = [], doc = "the pinned releases, one per minor version"),
         # The go.releases target is a go_package's exec dependency, so this is the architecture of the box.
         "_arch": attrs.string(default = architecture.configured()),
         "_snapshot": attrs.exec_dep(providers = [RunInfo], default = "tine//go:releases"),
@@ -360,9 +377,11 @@ _go_releases = rule(
 )
 
 def go_releases(name: str, labels: list[str] = [], **kwargs) -> None:
-    """Declare the Go releases of the committed snapshot, for a go_package to pick its toolchain from.
+    """Declare the Go releases that the catalog pins, for a go_package to pick its toolchain from.
 
-    refresh-catalog writes the snapshot to snapshot/go/<name without .releases>.json in the package.
+    The releases are pinned in the catalog cell's pins.json under the key that `pin_key()` makes of `name`.
+    refresh-catalog writes the URL, sha256 and size of their archives to
+    snapshot/go/<name without .releases>.json in the package.
     """
     if not name.endswith(".releases"):
         fail("go.releases name must end with '.releases': {}".format(name))
@@ -370,7 +389,10 @@ def go_releases(name: str, labels: list[str] = [], **kwargs) -> None:
     _go_releases(
         name = name,
         labels = [_GO_RELEASES_LABEL] + labels,
+        # tools/catalog.py reads the key of the pin from this metadata.
+        metadata = {"tine.pin": pin_key(name)},
         snapshot = committed[0] if committed else None,
+        versions = pinned_versions(pin_key(name)),
         **kwargs,
     )
 

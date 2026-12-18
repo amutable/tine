@@ -81,30 +81,33 @@ class Snapshot(unittest.TestCase):
             with self.subTest(size=size), self.assertRaisesRegex(SystemExit, "as the size of go1.26.10"):
                 releases.snapshot(GOARCH, CURRENT, [_release("go1.27.3"), release])
 
-    def _main(self, index: list[dict[str, Any]], *arguments: str) -> str:
+    def _main(self, index: list[dict[str, Any]], *arguments: str, versions: list[str] = CURRENT) -> str:
         with tempfile.TemporaryDirectory() as directory:
             spec = Path(directory) / "spec.json"
-            current = Path(directory) / "current.json"
-            current.write_text(json.dumps({release: {} for release in CURRENT}))
-            spec.write_text(json.dumps({"current": str(current), "goarch": GOARCH}))
+            spec.write_text(json.dumps({"goarch": GOARCH, "versions": versions}))
             out = Path(directory) / "go.json"
             with mock.patch.object(releases, "urlopen", return_value=io.BytesIO(json.dumps(index).encode())):
                 releases.main(["--spec", str(spec), "--out", str(out), *arguments])
             return out.read_text()
 
-    def test_main_snapshots_the_committed_releases(self) -> None:
+    def test_main_snapshots_the_pinned_releases(self) -> None:
         index = [_release(version) for version in ("go1.27.4", "go1.27.3", "go1.26.10")]
         self.assertEqual(
             self._main(index),
             json.dumps(releases.snapshot(GOARCH, CURRENT, index), indent=2, sort_keys=True) + "\n",
         )
 
+    def test_main_snapshots_and_advances_without_a_pin(self) -> None:
+        # A catalog declares go.releases before it pins the releases. main() must write a snapshot without
+        # archives, so that a lock of the catalog works. An advance from no pin must pin the newest
+        # releases.
+        index = [_release(version) for version in ("go1.27.4", "go1.26.10")]
+        self.assertEqual(json.loads(self._main(index, versions=[])), {})
+        self.assertEqual(json.loads(self._main(index, "--advance", versions=[])), ["go1.26.10", "go1.27.4"])
+
     def test_main_advances_to_the_newest_patch_releases(self) -> None:
         index = [_release(version) for version in ("go1.27.4", "go1.27.3", "go1.26.10", "go1.21.0")]
-        self.assertEqual(
-            sorted(json.loads(self._main(index, "--advance"))),
-            ["go1.21.0", "go1.26.10", "go1.27.4"],
-        )
+        self.assertEqual(json.loads(self._main(index, "--advance")), ["go1.21.0", "go1.26.10", "go1.27.4"])
 
     def test_main_reports_each_release_that_an_advance_adds(self) -> None:
         index = [_release(version) for version in ("go1.27.4", "go1.27.3", "go1.26.10", "go1.21.0")]

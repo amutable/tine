@@ -299,17 +299,15 @@ class TestResolveWorkspace(unittest.TestCase):
         self._write(".go-version", text="1.26.0")
         spec = self.checkout.parent / "spec.json"
         out = self.checkout.parent / "workspace.json"
-        snapshot = self.checkout.parent / "go.json"
-        snapshot.write_text(json.dumps({release: {} for release in RELEASES.values()}))
-        for snapshot_path, release in [(None, None), (str(snapshot), "go1.26.2")]:
-            with self.subTest(snapshot=snapshot_path):
+        for pinned, release in [(None, None), (list(RELEASES.values()), "go1.26.2")]:
+            with self.subTest(pinned=pinned):
                 spec.write_text(
                     json.dumps(
                         {
                             "module_root": None,
                             "name": "hello",
                             "out": str(out),
-                            "snapshot": snapshot_path,
+                            "releases": pinned,
                             "src": str(self.checkout),
                         }
                     )
@@ -317,26 +315,41 @@ class TestResolveWorkspace(unittest.TestCase):
                 workspace.main(["--spec", str(spec)])
                 self.assertEqual(json.loads(out.read_text())["go_version"], release)
 
-    def test_reads_the_release_of_each_minor_version_from_the_snapshot(self) -> None:
-        snapshot = self.checkout.parent / "go.json"
-        snapshot.write_text(json.dumps({release: {} for release in RELEASES.values()}))
-        self.assertEqual(workspace.snapshot_releases("kubernetes", snapshot), RELEASES)
+    def test_fails_when_the_toolchain_pins_no_release(self) -> None:
+        # A catalog that never pinned its go.releases target gives the go_package an empty list. main()
+        # must fail and name pins.json rather than report a missing minor version.
+        self._write("go.mod", text="module example.com/hello\n")
+        self._write(".go-version", text="1.26.0")
+        spec = self.checkout.parent / "spec.json"
+        out = self.checkout.parent / "workspace.json"
+        spec.write_text(
+            json.dumps(
+                {
+                    "module_root": None,
+                    "name": "hello",
+                    "out": str(out),
+                    "releases": [],
+                    "src": str(self.checkout),
+                }
+            )
+        )
+        with self.assertRaisesRegex(SystemExit, "pins no release in the catalog's pins.json"):
+            workspace.main(["--spec", str(spec)])
 
-    def test_rejects_a_snapshot_release_that_is_not_a_patch_release(self) -> None:
-        snapshot = self.checkout.parent / "go.json"
+    def test_reads_the_release_of_each_minor_version_from_the_pins(self) -> None:
+        self.assertEqual(workspace.pinned_releases("kubernetes", list(RELEASES.values())), RELEASES)
+
+    def test_rejects_a_pinned_release_that_is_not_a_patch_release(self) -> None:
         for release in ["go1.20", "go1.27rc1"]:
-            snapshot.write_text(json.dumps({release: {}}))
             with (
                 self.subTest(release=release),
                 self.assertRaisesRegex(SystemExit, "not a release such as go1.26.10"),
             ):
-                workspace.snapshot_releases("kubernetes", snapshot)
+                workspace.pinned_releases("kubernetes", [release])
 
-    def test_rejects_two_snapshot_releases_of_one_minor_version(self) -> None:
-        snapshot = self.checkout.parent / "go.json"
-        snapshot.write_text(json.dumps({"go1.26.2": {}, "go1.26.3": {}}))
-        with self.assertRaisesRegex(SystemExit, "names go1.26.2 and go1.26.3, two releases of Go 1.26"):
-            workspace.snapshot_releases("kubernetes", snapshot)
+    def test_rejects_two_pinned_releases_of_one_minor_version(self) -> None:
+        with self.assertRaisesRegex(SystemExit, "pins go1.26.2 and go1.26.3, two releases of Go 1.26"):
+            workspace.pinned_releases("kubernetes", ["go1.26.2", "go1.26.3"])
 
     def test_fails_without_a_go_version(self) -> None:
         with self.assertRaisesRegex(SystemExit, r"src contains no \.go-version in server or above"):
