@@ -259,8 +259,8 @@ has the same keys:
 }
 ```
 
-The project's `tine.lock.json` can be the pin file. `tine bump` then moves the packaging commits with the
-other pins. Use a full ref such as `refs/heads/rawhide`, because `tine bump` fails on a `ref` that matches
+The project's `tine.lock.json` can be the pin file. `tine update` then moves the packaging commits with the
+other pins. Use a full ref such as `refs/heads/rawhide`, because `tine update` fails on a `ref` that matches
 more than one ref of the repository.
 
 A monorepo that the importer maintains contains the packaging of every package, each in its own directory
@@ -269,14 +269,14 @@ such as `packages/fedora/f44/systemd`. The build then uses that directory of the
 tree, so the spec and its sources must be at the top of the directory. `path` is relative to the top of the
 tree. It has no leading or trailing `/` and no empty, `.` or `..` component.
 
-`tine bump` moves a pin with a `path` to the newest commit on `ref` that changes `path`, so a commit to
-another package doesn't move it. `tine bump` fails if the tip of `ref` has no directory at `path`. It reads
+`tine update` moves a pin with a `path` to the newest commit on `ref` that changes `path`, so a commit to
+another package doesn't move it. `tine update` fails if the tip of `ref` has no directory at `path`. It reads
 a `path` on any other git pin in `tine.lock.json` the same way, but the tools that read those pins, such as
 `bin/tine` for the `tine` pin, still take the whole tree of the commit.
 
 When other files of the project name a packaging commit, such as a CI configuration, a
-[hook](http.md#updating-the-pins) in `[bump]` of `tine.toml` can update them whenever `tine bump` moves the
-pin.
+[hook](http.md#updating-the-pins) in `[update]` of `tine.toml` can update them whenever `tine update` moves
+the pin.
 
 The build fails if the pin file has no entry for the branch's distro. It checks only that entry, so an entry
 for another distro can have other keys. `commit` is a full commit hash in lowercase. The build fetches `ref`

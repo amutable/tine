@@ -5,10 +5,10 @@
 
 """Snapshot the archives of the Go releases that a go.releases target pins, or advance the pins.
 
-refresh-catalog runs the snapshot through the target's `[snapshot]` sub-target and writes the output
-into the catalog. The target's `[advance]` sub-target passes `--advance`, and the output is then the list
-of the newest patch release of every minor version from Go 1.21 on, which refresh-catalog writes into the
-catalog's pins.json.
+`tine lock` runs the snapshot through the target's `[snapshot]` sub-target and writes the output into
+the catalog. The target's `[advance]` sub-target passes `--advance`, and the output is then the list of the
+newest patch release of every minor version from Go 1.21 on, which `tine update` writes into the catalog's
+pins.json.
 """
 
 import argparse

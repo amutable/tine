@@ -59,7 +59,9 @@ SETTINGS_CELL = "settings"
 COMMAND = "bin/tine"
 COMMANDS = "commands"
 GITHUB = "github"
-BUMP = "bump"
+UPDATE = "update"
+# `tine update other` moves every pin that no group in [update.groups] of tine.toml lists.
+OTHER = "other"
 COMMAND_PATH = Path(__file__).with_suffix("")
 MOUNTS = "mounts"
 MOUNT_CONFIG = f"{HOME}/tine-mounts.toml"
@@ -82,7 +84,7 @@ VCS_IGNORES = ("**/.git", "**/.jj", "**/.hg", "**/.svn")
 PINS = "tine.lock.json"
 BOOTSTRAP_SOURCE = "bin/bootstrap.py"
 # Every version of `bin/bootstrap.py` contains this line. A `bin/tine` without it is a command of the
-# project's own, which `tine bump` leaves alone.
+# project's own, which `tine update` leaves alone.
 BOOTSTRAP_MARKER = "`tine init --bootstrap` copies this file into a project as `bin/tine`"
 
 # Buck-visible version fields need a plain section which `audit config` can address. `[buck2]` is
@@ -272,13 +274,13 @@ def project_settings(root: Path) -> dict[str, dict[str, object]]:
     config = config_path(root)
     for path in (config, config.with_name(LOCAL_SETTINGS)):
         settings = read_toml(path)
-        extra = sorted(set(settings) - {BUCK2, BUMP, COMMANDS, BUCKCONFIG, GITHUB, cache_shim.SECTION})
+        extra = sorted(set(settings) - {BUCK2, COMMANDS, BUCKCONFIG, GITHUB, UPDATE, cache_shim.SECTION})
         if extra:
             unknown.append(f"{path} has unknown sections: {', '.join(extra)}")
         # A GitHub runner sees only committed files. `tine github` therefore reads [github] from tine.toml
-        # only, and [github] in tine.local.toml would have no effect. A hook in [bump] of tine.local.toml
-        # would not run in the bump workflow either.
-        for section in (GITHUB, BUMP):
+        # only, and [github] in tine.local.toml would have no effect. A hook in [update] of tine.local.toml
+        # would not run in the update workflow either.
+        for section in (GITHUB, UPDATE):
             if section in settings and path.name != CONFIG:
                 fail(f"[{section}] in {path} belongs in {CONFIG}, which the GitHub runners read")
         for section, table in settings.items():
@@ -1209,8 +1211,9 @@ VERBS = {
     "mount": "manage external directories mounted over project paths",
     "cache-status": "report on the shim serving the shared build cache",
     "init": "write the configuration a project needs to build against a checkout of the tine cell",
-    "bump": f"update the pins in the project's {PINS} to the newest upstream releases",
-    "github": "set up and run the GitHub workflows that open pull requests for bumps and catalog refreshes",
+    "lock": "write the catalog snapshots and box locks that the pins produce",
+    "update": "move the pins to the newest upstream releases and snapshots",
+    "github": "set up and run the GitHub workflow that opens pull requests for pin updates",
     "completion": "print the completion script for bash, fish or zsh",
 }
 HELP = ("-h", "--help", "help")
@@ -1527,7 +1530,7 @@ __TINE_VERBS__
 complete -c tine -n '__tine_verb_of completion' -f -a 'bash fish zsh'
 complete -c tine -n '__tine_verb_of init' -F
 complete -c tine -n '__tine_verb_of mount' -f -a 'add remove list'
-complete -c tine -n '__tine_verb_of github' -f -a 'configure update-workflows pull-request'
+complete -c tine -n '__tine_verb_of github' -f -a 'configure update-workflows pull-request update'
 complete -c tine -n __tine_mount_path -F
 """
 
@@ -1558,7 +1561,7 @@ _tine() {
         1) words="__TINE_VERBS__" ;;
         2) case ${COMP_WORDS[1]} in
                mount) words="add remove list" ;;
-               github) words="configure update-workflows pull-request" ;;
+               github) words="configure update-workflows pull-request update" ;;
                completion) words="bash fish zsh" ;;
            esac ;;
     esac
@@ -1582,7 +1585,7 @@ __TINE_VERBS__
             case $line[1] in
                 buck) __tine_fix ;;
                 mount) _arguments '1: :(add remove list)' '*: :_files' ;;
-                github) _arguments '1: :(configure update-workflows pull-request)' ;;
+                github) _arguments '1: :(configure update-workflows pull-request update)' ;;
                 completion) _values shell bash fish zsh ;;
                 init) _files ;;
             esac
@@ -1764,7 +1767,7 @@ def origin_pin(checkout: Path) -> dict[str, str]:
         )
     return {
         "repository": url.geturl(),
-        # `git ls-remote main` in `tine bump` also lists a branch such as `feature/main`.
+        # `git ls-remote main` in `tine update` also lists a branch such as `feature/main`.
         "ref": f"refs/heads/{head.removeprefix('origin/')}",
         "commit": _git("rev-parse", "HEAD", directory=checkout),
     }
@@ -2287,6 +2290,15 @@ def cache_status_command(root: Path, arguments: list[str]) -> None:
     cache_shim.status(configured)
 
 
+def bootstrap_command(root: Path) -> Path | None:
+    """Return the project's bin/tine if `tine init --bootstrap` wrote it."""
+    command = config_path(root).parent / COMMAND
+    try:
+        return command if BOOTSTRAP_MARKER in command.read_text(encoding="utf-8") else None
+    except OSError:
+        return None
+
+
 def regenerate_bootstrap(root: Path, moved: Container[str]) -> list[Path]:
     """Rewrite `bin/tine`, `.buckconfig` and the workflows with the tine that `moved` pins, if it moved.
 
@@ -2294,21 +2306,17 @@ def regenerate_bootstrap(root: Path, moved: Container[str]) -> list[Path]:
     """
     import subprocess
 
-    command = config_path(root).parent / COMMAND
-    try:
-        bootstrap = CELL in moved and BOOTSTRAP_MARKER in command.read_text(encoding="utf-8")
-    except OSError:
-        bootstrap = False
-    if not bootstrap:
+    command = bootstrap_command(root)
+    if CELL not in moved or command is None:
         return []
     workflows = {path: path.read_bytes() for path in (root / ".github" / "workflows").glob("*.yml")}
     # The new tine can contain other workflows and another `bin/bootstrap.py`, and render another
     # `.buckconfig`. The new tine therefore writes the copies of its workflows, `bin/tine` and `.buckconfig`.
     # `bin/tine` moves the checkout to the new pin before it runs anything.
     # `tine github update-workflows` fails on a copy that needs a repository that tine.toml doesn't name.
-    # `tine bump` then restores the previous pin, and `tine bump --commit` refuses to run with uncommitted
-    # changes. The copies are therefore rewritten before `bin/tine`, and the failure leaves `bin/tine`
-    # unchanged.
+    # `tine update` then restores the previous pin, and `tine update --commit` refuses to run with
+    # uncommitted changes. The copies are therefore rewritten before `bin/tine`, and the failure leaves
+    # `bin/tine` unchanged.
     subprocess.run([command, GITHUB, "update-workflows"], cwd=root, check=True)
     subprocess.run([command, "init", "--bootstrap"], cwd=root, check=True)
     changed = [path for path, text in workflows.items() if path.read_bytes() != text]
@@ -2331,7 +2339,7 @@ def pinned_gh() -> Path:
 
 
 def github_command(root: Path, arguments: list[str]) -> None:
-    """Set up the GitHub workflows of this project, or open the pull request of a workflow run."""
+    """Set up the GitHub workflow of this project, or open the pull requests of a workflow run."""
     import argparse
 
     import pull_request
@@ -2343,7 +2351,7 @@ def github_command(root: Path, arguments: list[str]) -> None:
     parser = argparse.ArgumentParser(prog="tine github", description=VERBS[GITHUB])
     verbs = parser.add_subparsers(dest="verb", metavar="<verb>", required=True)
     configure_parser = verbs.add_parser(
-        "configure", help="copy tine's workflows into the project and set up its deploy key"
+        "configure", help="copy tine's workflow into the project and set up its deploy key"
     )
     configure_parser.add_argument(
         "--rotate-deploy-key",
@@ -2351,14 +2359,21 @@ def github_command(root: Path, arguments: list[str]) -> None:
         help="replace the deploy key, even if the repository has one",
     )
     verbs.add_parser(
-        "update-workflows", help="rewrite the copies of tine's workflows that start with the @generated line"
+        "update-workflows", help="rewrite the copy of tine's workflow if it starts with the @generated line"
     )
     pull_request.add_arguments(
         verbs.add_parser("pull-request", help="make one automatic change and open the pull request for it")
     )
+    verbs.add_parser("update", help="move the pins of each update group and open one pull request per group")
     args = parser.parse_args(arguments)
     if args.verb == "pull-request":
         pull_request.run(args, str(pinned_gh()))
+        return
+    if args.verb == UPDATE:
+        command = (config_path(root).parent / COMMAND).relative_to(root).as_posix()
+        groups = [*update_groups(root, settings), OTHER]
+        changes = [(f"{UPDATE}-{group}", f"{command} {UPDATE} {group} --commit") for group in groups]
+        pull_request.run_each(changes, "automatic pin updates", str(pinned_gh()))
         return
     # enter_project() runs the tine of the cell that tine.toml names. The next `tine buck` command writes a
     # changed cell into .buckconfig. Until then, only the settings of tine.toml and tine.local.toml contain
@@ -2374,19 +2389,138 @@ def github_command(root: Path, arguments: list[str]) -> None:
         configure.write_project(root, root / cell, update=True)
 
 
-def bump_hook(root: Path, settings: dict[str, dict[str, object]]) -> str | None:
-    """Return the path of the program that `hook` in [bump] names, relative to the project root."""
+def update_hook(root: Path, settings: dict[str, dict[str, object]]) -> str | None:
+    """Return the path of the program that `hook` in [update] names, relative to the project root."""
     source = config_path(root)
-    table = settings.get(BUMP, {})
-    if extra := sorted(set(table) - {"hook"}):
-        fail(f"[{BUMP}] in {source} has unsupported keys: {', '.join(extra)}")
-    hook = table.get("hook")
+    hook = settings.get(UPDATE, {}).get("hook")
     if hook is not None and (not isinstance(hook, str) or not plain_tree_path(hook)):
-        fail(f"hook in [{BUMP}] in {source} must be a relative path like a/b, not {hook!r}")
+        fail(f"hook in [{UPDATE}] in {source} must be a relative path like a/b, not {hook!r}")
     return hook
 
 
-def run_bump_hook(root: Path, hook: str | None, moved: Mapping[str, tuple[str, str]]) -> list[Path]:
+def update_groups(root: Path, settings: dict[str, dict[str, object]]) -> dict[str, list[str]]:
+    """Return the groups of [update.groups] in tine.toml, each with the pins that `tine update` moves."""
+    table = settings.get(UPDATE, {})
+    if extra := sorted(set(table) - {"hook", "groups"}):
+        fail(f"[{UPDATE}] in {config_path(root)} has unsupported keys: {', '.join(extra)}")
+    source = f"groups in [{UPDATE}] in {config_path(root)}"
+    groups: dict[str, list[str]] = {}
+    owner: dict[str, str] = {}
+    for name, members in object_table(table.get("groups", {}), source).items():
+        # A group name becomes part of a git branch, a label and a shell command in the update workflow.
+        # git refuses a branch with `..` in it or with a name that ends in `.lock`. The catalog pins of tine,
+        # such as `fedora.rawhide`, contain a dot. A group name without a dot never hides such a catalog pin.
+        if not re.fullmatch(r"[a-z0-9]+(?:[_-][a-z0-9]+)*", name) or name in (OTHER, "tools", "catalog"):
+            fail(f"{source}: {name!r} is not a group name such as `toolchain`, or `tine update` reserves it")
+        if not isinstance(members, list) or not all(
+            isinstance(member, str) and member for member in members
+        ):
+            fail(f"{source}: {name} must be a list of pins")
+        for member in members:
+            if member in owner:
+                fail(f"{source}: {member} is in the groups {owner[member]} and {name}")
+            owner[member] = name
+        groups[name] = list(members)
+    if nested := sorted(member for member in owner if member in groups or member == OTHER):
+        fail(f"{source}: a group lists the group {', '.join(nested)}")
+    return groups
+
+
+def select_pins(
+    names: list[str], excepted: list[str], groups: dict[str, list[str]], tools: list[str], owned: bool
+) -> tuple[list[str], list[str] | None, list[str]]:
+    """Return the tools that `tine update` moves, its catalog pins, and the catalog pins that it leaves out.
+
+    The catalog pins are None for none and an empty list for every pin.
+    """
+    if clash := sorted(set(groups) & set(tools)):
+        fail(f"[{UPDATE}.groups] names a group like the pin {', '.join(clash)} in {PINS}")
+    keywords = ("tools", "catalog")
+    grouped = [member for members in groups.values() for member in members]
+    # tine reads only the pins of tine.lock.json. Every other name in a group is a catalog pin.
+    covered = {
+        "tools": [member for member in grouped if member in tools],
+        "catalog": [member for member in grouped if member not in (*tools, *keywords)],
+    }
+    for keyword, members in covered.items():
+        if keyword in grouped and members:
+            fail(
+                f"[{UPDATE}.groups] lists `{keyword}` next to {', '.join(members)}, "
+                f"which `{keyword}` contains"
+            )
+    if OTHER in excepted:
+        fail(f"--except takes pins and groups, not `{OTHER}`")
+    left = [member for name in excepted for member in groups.get(name, [name])]
+    explicit = [
+        member
+        for name in names or ["tools", *(["catalog"] if owned else [])]
+        if name != OTHER
+        for member in groups.get(name, [name])
+    ]
+
+    def named(member: str) -> bool:
+        if member in explicit:
+            return True
+        return ("tools" if member in tools else "catalog") in explicit and member not in keywords
+
+    # `other` leaves out the pins of every group, except the pins that another name selects.
+    other = OTHER in names
+    skipped = [member for member in grouped if not named(member)] if other else []
+    selected = [
+        tool
+        for tool in tools
+        if tool not in left
+        and "tools" not in left
+        and (
+            tool in explicit
+            or "tools" in explicit
+            or (other and tool not in skipped and "tools" not in skipped)
+        )
+    ]
+    excepts = [name for name in left if name not in (*tools, *keywords)]
+    if "catalog" in left:
+        catalog = None
+    elif "catalog" in explicit or (other and owned and "catalog" not in skipped):
+        catalog = []
+        excepts += [member for member in skipped if member not in (*tools, *keywords)]
+    else:
+        catalog = [name for name in explicit if name not in (*tools, *keywords)] or None
+    if catalog is None and (unknown := [name for name in left if name not in (*tools, *keywords)]):
+        fail(f"--except {', '.join(unknown)} names no pin that this update moves")
+    return selected, catalog, excepts
+
+
+def pin_selection(
+    root: Path, settings: dict[str, dict[str, object]], names: list[str], excepted: list[str], owned: bool
+) -> tuple[list[str], list[str] | None, list[str]]:
+    """Return the pins that `tine update` moves for `names` and `excepted`, as select_pins() returns them."""
+    import json
+
+    path = config_path(root).parent / PINS
+    # A project without a tine pin, such as one that takes tine from a git submodule, has no tine.lock.json.
+    tools = list(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else []
+    selected, catalog, left = select_pins(names, excepted, update_groups(root, settings), tools, owned)
+    # select_pins() takes every name that isn't a pin of PINS for a catalog pin.
+    if catalog is not None and not owned:
+        unknown = f"{PINS} has no pin {', '.join(catalog)}. " if catalog else ""
+        fail(f"{unknown}The project uses tine's catalog, whose pins move with the tine pin")
+    if selected and catalog:
+        # update.main() moves the tool pins before the catalog tool checks the catalog pins. A mistyped
+        # catalog pin would fail the update after the tool pins moved. The check skips the pins that --except
+        # leaves alone, because they can include a go.releases target without a pin. The catalog tool accepts
+        # such a target.
+        cells = cells_of(read_project_buckconfig(root, buckconfig_overrides(settings, config_path(root))))
+        pins = root / cells[CATALOG] / "pins.json"
+        known = json.loads(pins.read_text(encoding="utf-8"))
+        if missing := [name for name in catalog if name not in known]:
+            fail(
+                f"{pins} has no pin {', '.join(missing)}. Run `tine update <target>` on its own to pin a "
+                "new go.releases target"
+            )
+    return selected, catalog, left
+
+
+def run_update_hook(root: Path, hook: str | None, moved: Mapping[str, tuple[str, str]]) -> list[Path]:
     """Run `hook` with the previous and new release or commit of each moved pin.
 
     Return the files that the hook changed.
@@ -2422,25 +2556,84 @@ def run_bump_hook(root: Path, hook: str | None, moved: Mapping[str, tuple[str, s
     return [root / file for file in files]
 
 
-def bump_command(root: Path, arguments: list[str]) -> None:
-    """Update the pins in this project's tine.lock.json."""
-    # The pin format can differ between tine checkouts, so the bin/tine of the project's tine cell runs bump.
-    settings = project_settings(root)
-    enter_project(root, settings, ["bump", *arguments], refresh_config=False)
-    hook = bump_hook(root, settings)
-    import bump
+def owns_catalog(root: Path, settings: dict[str, dict[str, object]]) -> bool:
+    """Return whether the project's catalog cell is outside its tine checkout, or the project is tine."""
+    # .buckconfig only contains a cell of tine.toml after the next `tine buck`.
+    cells = cells_of(read_project_buckconfig(root, buckconfig_overrides(settings, config_path(root))))
+    catalog, checkout = cells.get(CATALOG), cells.get(CELL, ".")
+    if catalog is None:
+        return False
+    return checkout == "." or not Path(os.path.normpath(catalog)).is_relative_to(os.path.normpath(checkout))
 
-    # bump reads the Python version that ty checks against. ty reads ty.toml when it exists, and
-    # pyproject.toml otherwise.
-    ty_config = next(
-        (root / name for name in ("ty.toml", "pyproject.toml") if (root / name).is_file()), None
+
+def update_command(root: Path, arguments: list[str]) -> None:
+    """Move the pins of this project to the newest upstream releases and snapshots."""
+    import argparse
+    import subprocess
+
+    settings = project_settings(root)
+    parser = argparse.ArgumentParser(prog="tine update", description=VERBS[UPDATE])
+    parser.add_argument(
+        "names",
+        nargs="*",
+        metavar="NAME",
+        help=f"a pin in {PINS} or the catalog's pins.json, a group of [{UPDATE}.groups] in {CONFIG}, "
+        f"`{OTHER}` for every pin that no group lists, `tools` for every pin in {PINS}, or `catalog` for "
+        "every pin in the catalog's pins.json; default: every pin",
     )
-    bump.main(
-        config_path(root).parent / PINS,
-        ty_config,
-        arguments,
-        lambda moved: regenerate_bootstrap(root, moved) + run_bump_hook(root, hook, moved),
+    parser.add_argument(
+        "--except",
+        action="append",
+        default=[],
+        dest="excepted",
+        metavar="NAME",
+        help="a pin or a group to leave alone",
     )
+    parser.add_argument(
+        "--commit", action="store_true", help="commit the moved pins with what they regenerate"
+    )
+    # A project that uses tine's catalog gets newer catalog pins with a newer tine.
+    owned = owns_catalog(root, settings)
+    if owned:
+        # The catalog update runs Buck actions in the namespace of the project mounts. buck_command() starts
+        # the cache shim only outside that namespace, so update_command() starts it before it enters the
+        # namespace.
+        prepare_buck(root, settings, None, True)
+    # The pin format can differ between tine checkouts, so the bin/tine of the project's tine cell runs
+    # update.
+    enter_project(root, settings, [UPDATE, *arguments], refresh_config=False)
+    args = parser.parse_args(arguments)
+    commit = ["--commit"] if args.commit else []
+    selected, catalog, left = pin_selection(root, settings, args.names, args.excepted, owned)
+
+    if selected:
+        hook = update_hook(root, settings)
+        import update
+
+        # update.main() reads the Python version that ty checks against. ty reads ty.toml when it exists, and
+        # pyproject.toml otherwise.
+        ty_config = next(
+            (root / name for name in ("ty.toml", "pyproject.toml") if (root / name).is_file()), None
+        )
+        update.main(
+            config_path(root).parent / PINS,
+            ty_config,
+            selected,
+            args.commit,
+            lambda moved: regenerate_bootstrap(root, moved) + run_update_hook(root, hook, moved),
+        )
+    if catalog is None:
+        return
+    excepted = [f"--except={pin}" for pin in left]
+    if selected:
+        # Moving the tine pin moves the tine checkout. The project's bin/tine runs the tine of the new pin,
+        # whose catalog tool updates the catalog.
+        # A bin/tine without the marker is a command of the project's own. It may not run tine at all.
+        command = bootstrap_command(root) or COMMAND_PATH
+        # The child prints its own error, and a traceback here would only repeat it.
+        child = [command, UPDATE, *(catalog or ["catalog"]), *excepted, *commit]
+        sys.exit(subprocess.run(child, cwd=root).returncode)
+    buck_command(["-v", "0", "run", "tine//tools:catalog", "--", UPDATE, *catalog, *excepted, *commit])
 
 
 def usage(configured: dict[str, ProjectCommand]) -> str:
@@ -2473,12 +2666,14 @@ def main(argv: list[str]) -> None:
         buck_command(rest)
     elif name == "box":
         buck_command(["-v", "0", "run", "//:box", *rest])
+    elif name == "lock":
+        buck_command(["-v", "0", "run", "tine//tools:catalog", "--", "lock", *rest])
     elif name == "mount":
         mount_command(project_root(cwd()), rest)
     elif name == "cache-status":
         cache_status_command(project_root(cwd()), rest)
-    elif name == "bump":
-        bump_command(project_root(cwd()), rest)
+    elif name == UPDATE:
+        update_command(project_root(cwd()), rest)
     elif name == GITHUB:
         github_command(project_root(cwd()), rest)
     elif name == "init":

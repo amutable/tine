@@ -61,7 +61,7 @@ tine//go/                 go.sum-verified module fetches and offline Go source b
 tine//http/               prebuilt tools that Buck downloads and verifies
 catalog//                 default repositories, locks, releases, package managers, and buildroots
 settings//                default settings for tine's own targets, such as the tools box's extra packages
-tine//tools/              pinned development and catalog-refresh commands, and the boxes they run in
+tine//tools/              pinned development and catalog commands, and the boxes they run in
 tine//bin/                the command a checkout builds through, which fetches and configures Buck2
 ```
 
@@ -368,8 +368,8 @@ optional generated forms:
   against a stated checksum, some carried verbatim where the pin narrowed what the mirror served. What goes
   in them belongs to the package system; placing them does not. Where the mirror itself names metadata by
   content, the snapshot pins each stream by its own checksum and drops the ones the resolver will not read;
-  where it does not, the snapshot pins the bytes the refresh saw, which stays buildable only against a mirror
-  that serves immutable snapshots and not against an ordinary rolling one;
+  where it does not, the snapshot pins the bytes that `tine lock` saw, which stays buildable only against a
+  mirror that serves immutable snapshots and not against an ordinary rolling one;
 - `snapshot/box/<name>.<architecture>.json` optionally freezes a box transaction for one architecture.
   Remote records contain
   `{source, repo, pkg_checksum, package_id, url, size}`: the checksum verifies the bytes, while `url` and
@@ -377,24 +377,24 @@ optional generated forms:
   The target's `.repository` or `.box` suffix is not repeated in the snapshot filename;
 - `snapshot/key/<FINGERPRINT>.key` holds one signing key a repository declares. The declaration in the
   catalog's BUCK names the key by fingerprint, which is what a reviewer checks against the distribution's
-  published one, together with the URL to fetch it from. `refresh-catalog` fetches a missing key file
+  published one, together with the URL to fetch it from. `tine lock` fetches a missing key file
   once and never updates it: a key is immutable by fingerprint, and whether the file is the declared key
-  is checked by the build with the package system's own tools, not by the refresh;
+  is checked by the build with the package system's own tools, not by `tine lock`;
 - `snapshot/go/<name>.json` contains the URL, sha256 and size of the archive per architecture of each Go
   release that the catalog's `pins.json` pins under the `go.releases` target's name, as go.dev's release list
   publishes them. The pin names one release for every minor version from Go 1.21 on, and the `go.releases`
   declaration names none. Go keeps publishing patch releases of an older minor version after a newer minor
-  version is out, so `--advance` moves each minor version to its newest patch release.
+  version is out, so `tine update` moves each minor version to its newest patch release.
 
 A box with a resolver box and no committed transaction resolves through that predecessor as a normal
 cacheable build action. The generated transaction is an input to the existing dynamic package selectors,
 so the box builds in one invocation without mutating the source tree. Its package selection changes only
 when its authored policy, resolver box, or pinned repository inputs change.
 
-`tine buck run tine//tools:refresh-catalog` refreshes the root package of the `catalog//` cell in several
-phases:
+`tine lock` writes the snapshots and box locks of the root package of the `catalog//` cell in several phases.
+`tine update` runs phase 0 for the pins it updates, and then the other phases:
 
-0. With `--advance`, advance every repository pinned to a mirror that publishes snapshots, by rewriting its
+0. Advance every repository pinned to a mirror that publishes snapshots, by rewriting its
    pin in the `pins.json` of the catalog cell, where every pinned repository reads its snapshot under its pin
    group. A remote repository rule records its pin in metadata under a namespace it owns, so a package system
    joins this phase by declaring a pin. How the newest snapshot is found is the mirror's business: one lists
@@ -406,18 +406,17 @@ phases:
    mirrors is all or nothing for the same reason. Advancing is scoped to the repositories the same run is
    about to re-snapshot: a base URL from one snapshot composing package locations pinned in another builds
    nothing. The phase also pins the newest patch release of every minor version from Go 1.21 on for every
-   `go.releases` target that the refresh selects. `verify-catalog` skips this phase and checks the committed
-   pins.
+   selected `go.releases` target. `tine lock` skips this phase.
 1. Fetch every signing key the selected repositories declare and the catalog does not hold yet, on the
-   host. `verify-catalog` reports a missing one.
+   host. `tine lock --check` reports a missing one.
 2. Run every remote repository's `[snapshot.<architecture>]` sub-target on the host, once per architecture
    its mirror serves. The snapshot driver pins the repository's metadata files by checksum, drops unused
    streams, and writes deterministic, pure snapshot JSON. The build lists the packages from the pinned files,
-   so a bad package location fails the build rather than the refresh. It does not carry packages forward from
+   so a bad package location fails the build rather than `tine lock`. It does not carry packages forward from
    an earlier snapshot. It only reads metadata, so any host runs it. Every `go.releases` target's
    `[snapshot]` sub-target runs in the same phase, unless `--box` selects boxes without `--go`. It snapshots
-   the releases that `pins.json` pins. `--go` alone refreshes only the `go.releases` targets, so their
-   advance needs no repository advance.
+   the releases that `pins.json` pins. `tine lock --go` locks only the `go.releases` targets, and so does
+   `tine update` when it moves only Go release pins.
 3. Run the selected boxes' `<box>.lock.<architecture>` targets against the freshly pinned repository trees
    and atomically replace their optional frozen transactions. The target box's release, repository
    selection, package list, and architecture define the solve. A lock target carries its architecture as
@@ -426,21 +425,21 @@ phases:
    x86_64 for now, as Arch is not available on arm64.
 
 Snapshot and resolve take the result from the driver's stdout: a resolve runs in a sandbox that binds the
-project and nothing else, so stdout is the one destination that needs no writable path. The tool then atomically
-replaces the committed file, or, for `verify-catalog`, compares in memory and leaves the checkout as it
-found it.
+project and nothing else, so stdout is the one destination that needs no writable path. The tool then
+atomically replaces the committed file, or, for `tine lock --check`, compares in memory and leaves the
+checkout as it found it.
 
 The catalog tool asks Buck for the selected package's canonical targets and derives the snapshot directory
 from their canonical cell and package. `--box` limits which box transactions are resolved, and scopes the
-repositories refreshed to those of the releases of the selected boxes. The pins stay where they are, so a box
-whose package list changed re-resolves in place; `--advance` first moves each selected pin to the newest
-snapshot its mirror offers. A refresh writes as it goes, since the advanced pin is what the snapshots are
+repositories locked to those of the releases of the selected boxes. The pins stay where they are, so a box
+whose package list changed re-resolves in place; `tine update` first moves each selected pin to the newest
+snapshot its mirror offers. An update writes as it goes, since the advanced pin is what the snapshots are
 taken at and a snapshot has to be on disk before the box reading it resolves, so a failed one restores every
 file it wrote: the advanced pin beside the old snapshots would build neither catalog.
 
 A committed box lock retains any package transport needed to build that exact transaction. The repository
-package pool combines those retained transports with its current inventory, so every intermediate refresh
-state remains buildable and an interrupted refresh can simply be re-run. Where the repository's metadata
+package pool combines those retained transports with its current inventory, so every intermediate lock
+state remains buildable and an interrupted lock can be run again. Where the repository's metadata
 rather than the package carries the proof of a package, a lock also records the metadata it was resolved
 against, as `metadata` entries, and the repository materializes that generation under `retained/` while
 the lock still needs a package the current metadata dropped, so the retained transport fetches nothing a
@@ -456,7 +455,7 @@ clean-cache rebuild then needs a durable archive/content store, while an already
 come from Buck's content-addressed cache. The lock preserves the identity, expected size, and last route so
 that availability can be supplied independently without changing the solve.
 
-`verify-catalog` performs the same generation and fails when committed JSON differs. Repository snapshots
+`tine lock --check` performs the same generation and fails when committed JSON differs. Repository snapshots
 are ordinary Buck source inputs, so changes invalidate only consumers of the changed data.
 
 The catalog tool asks Buck for the targets carrying each role's label, so a package system joins the snapshot
@@ -465,15 +464,15 @@ not there yet: the tool holds a table mapping each system's repository label to 
 pin and to the function that asks that mirror for its newest snapshot.
 
 A remote repository declaration derives its optional snapshot by stripping `.repository` from the target name
-and looking under `snapshot/repo/`. This lets a new repository target analyze before its first refresh;
-installing from it or resolving against it fails with an explicit instruction to refresh the catalog. A box
+and looking under `snapshot/repo/`. This lets a new repository target analyze before its first lock;
+installing from it or resolving against it fails with an explicit instruction to run `tine lock`. A box
 that resolves itself needs a usable committed bootstrap transaction. A new box instead resolves through the
 box its release names, or through a `resolver_box` of its own; the predecessor supplies only the execution
 environment for the planner, while the new box's release, repositories, packages, and architecture define the
 generated transaction. Refreshing the catalog is optional for that box and freezes the generated result at
 the conventional lock path.
 
-The refresh convention keeps repository and box declarations plus their generated data in the active
+The lock convention keeps repository and box declarations plus their generated data in the active
 catalog's root Buck package, with generated data grouped under `snapshot/{repo,box,key,go}/`. This makes
 target-name-derived paths and the package-local optional `snapshot/box/*.<architecture>.json` retention
 inputs agree, the latter narrowed to the architecture being built for.
@@ -603,7 +602,7 @@ A root box bootstraps from its committed lock, and its lock targets resolve in t
 therefore needs another box to build the root box. While a root box has no committed lock for the host, its
 `resolver_box` resolves and installs it like the resolver box of any other box. The lock targets of the root
 box still resolve in the root box. The release's own package manager therefore resolves the first lock, as
-it does in every later refresh and in verify-catalog. Once the lock for the host exists, the root box
+it does in every later run of `tine lock`. Once the lock for the host exists, the root box
 bootstraps from it and doesn't depend on `resolver_box`. `resolver_box` must contain the package manager of
 the root box's package system, which a box of a different family can contain too. Every release macro
 forwards `resolver_box` to its root box. `resolver_box` defaults to the root box of another release of the
@@ -624,7 +623,7 @@ The host contract is intentionally small; its short list of requirements is docu
 
 If a box and its `parent` come from the same repositories, the box is a layer over its parent's
 layers, like with images. It enforces addition only, and fails if its lock would update or remove parent
-packages. One likely cause is an outdated committed lock, which needs a catalog refresh. The other is that
+packages. One likely cause is an outdated committed lock, which needs a `tine lock`. The other is that
 resolving both package lists together picks other packages than the parent got, for example
 `libcurl` for a box that needs it where the parent has `libcurl-minimal`; `layered = False` then installs
 the box on its own.
@@ -917,10 +916,10 @@ package back to its input directory cannot be a path here: `index.py` encodes th
 file name instead, and `plan.py` decodes it.
 
 A repository database carries no checksum of its own and no content-addressed name, so its snapshot pins the
-bytes the refresh saw. That is what makes the Arch Linux Archive's dated trees the usable mirror and an
+bytes that `tine lock` saw. That is what makes the Arch Linux Archive's dated trees the usable mirror and an
 ordinary rolling one unusable: `pacman.remote_repository()`'s `archive_mirror` pin, read from the catalog's
 `pins.json` and recorded in `archlinux.*` metadata, names a day, and since the archive publishes a tree per
-day rather than an index to enumerate, the refresh reads the marker recording when it last finished one.
+day rather than an index to enumerate, `tine update` reads the marker recording when it last finished one.
 
 Installation runs hooks and install scriptlets as they would run on a real system. Documentation and
 language filtering map onto `NoExtract`, which is where pacman expresses them. The architecture is

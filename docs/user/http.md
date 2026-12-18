@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 `http.file()` downloads a file for each CPU architecture that tine builds for, such as a disk image that
 a project builds on. `http.tool()` does the same for a prebuilt program (possibly shipped as an archive),
 and makes it runnable. The project's `tine.lock.json` pins every download by sha256 and size, and Buck
-checks the download against both. `bump` updates the pins to the newest upstream release.
+checks the download against both. `tine update` updates the pins to the newest upstream release.
 
 ## Declaring a download
 
@@ -46,16 +46,16 @@ http.tool(
 - `repository` and `release` name a GitHub release, and each `artifact` is a file attached to it.
 - `url` replaces `repository` for a download that is not published on GitHub. Each artifact is downloaded
   from `<url>/<artifact>`, and `release` is the version.
-- `releases` names the index that `bump` reads for a pin with a `url`. Its `url` is a page that lists the
-  releases, and every match of its `pattern`, a Python regular expression, is a release. `bump` compares
-  the numbers in each match and takes the highest. A prerelease such as `go1.28rc1` ranks by its numbers
-  too, so write a pattern that matches only releases. A pin without `releases` stays on its release. See
-  [Building with your own Go toolchain](go.md#building-with-your-own-go-toolchain) for an example.
-- `signing_keys` lists OpenPGP public key files, relative to `tine.lock.json`. This is for a pin
-  whose `url` has `SHA256SUMS` and `SHA256SUMS.gpg` sidecar file. `bump` then verifies that the
-  signatures match one of the given public keys, and takes the artifact digest from `SHA256SUMS`
-  instead of downloading the artifact itself. A newer release without these two files, such as a nightly
-  whose build failed, is skipped for the next older one, down to the pinned release.
+- `releases` names the index that `tine update` reads for a pin with a `url`. Its `url` is a page that lists
+  the releases, and every match of its `pattern`, a Python regular expression, is a release. `tine update`
+  compares the numbers in each match and takes the highest. A prerelease such as `go1.28rc1` ranks by its
+  numbers too, so write a pattern that matches only releases. A pin without `releases` stays on its release.
+  See [Building with your own Go toolchain](go.md#building-with-your-own-go-toolchain) for an example.
+- `signing_keys` lists OpenPGP public key files, relative to `tine.lock.json`. This is for a pin whose `url`
+  has `SHA256SUMS` and `SHA256SUMS.gpg` sidecar file. `tine update` then verifies that the signatures match
+  one of the given public keys, and takes the artifact digest from `SHA256SUMS` instead of downloading the
+  artifact itself. A newer release without these two files, such as a nightly whose build failed, is skipped
+  for the next older one, down to the pinned release.
 - `platforms` has one entry per architecture, named `arm64` and `x86_64`. Buck downloads the entry of the
   architecture that the target is configured for. A rule attribute declared with `attrs.exec_dep()`, such
   as the `toolchain` of `go.package()`, configures the tool for the machine that runs the build.
@@ -82,28 +82,30 @@ The arguments of `http.tool()` beyond `spec`:
 
 ## Updating the pins
 
-Run `tine bump` with the pins to update. It updates the `tine.lock.json` of the project that it runs in:
+Run `tine update` with the pins to update. It updates the `tine.lock.json` of the project that it runs in:
 
 ```sh
-tine bump --tool ruff
+tine update ruff
 ```
 
-`bump` writes the newest release, artifacts, digests and sizes back into the file. `--all` updates every
-pin in the file, and `--commit` commits the result. `--commit` fails when a tracked file has uncommitted
-changes, because it commits the files that it rewrites as they are in the working tree.
+`tine update` writes the newest release, artifacts, digests and sizes back into the file. `tine update tools`
+updates every pin in the file, and `--commit` commits the result. Without a name, `tine update` also moves
+the pins of the project's catalog, see [images.md](images.md#commands). `--commit` fails when a tracked file
+has uncommitted changes, because it commits the files that it rewrites as they are in the working tree.
 
 A project can keep other files in step with its pins, such as a CI configuration that names a pinned
-commit. Name a program that updates them in `[bump]` of `tine.toml`, with a path relative to the project
+commit. Name a program that updates them in `[update]` of `tine.toml`, with a path relative to the project
 root:
 
 ```toml
-[bump]
-hook = "tools/bump-hook"
+[update]
+hook = "tools/update-hook"
 ```
 
-When `bump` moves a pin, it runs the program in the project root after it writes `tine.lock.json`. The
-program reads a JSON object from stdin. Its `moved` key maps the name of each moved pin to its previous and
-new release, or commit for a git pin. A pin that only got new digests has the same release in both:
+When `tine update` moves a pin in `tine.lock.json`, it runs the program in the project root after it writes
+`tine.lock.json`. The program reads a JSON object from stdin. Its `moved` key maps the name of each moved pin
+to its previous and new release, or commit for a git pin. A pin that only got new digests has the same
+release in both:
 
 ```json
 {"moved": {"ruff": {"previous": "0.15.1", "new": "0.15.2"}}}
@@ -117,15 +119,21 @@ paths relative to the project root:
 ```
 
 `--commit` commits the files with the pins. A program that changed no file prints `{}`. When the program
-fails or prints anything other than such an object, `bump` restores the previous pins in `tine.lock.json` and
-fails. The bump workflow on GitHub only sees committed files, so tine refuses `[bump]` in `tine.local.toml`.
+fails or prints anything other than such an object, `tine update` restores the previous pins in
+`tine.lock.json` and fails. The update workflow on GitHub only sees committed files, so tine refuses
+`[update]` in `tine.local.toml`.
 
-`bump` also fills in a new pin. Write the entry with `repository` or `url`, `release` and each platform's
-`artifact`, leave out `sha256` and `size`, and run `bump` for that tool. An artifact name that contains the
-release version, such as `syft_1.54.1_linux_amd64.tar.gz` in release `v1.54.1`, is matched to the
-same file in the newest release.
+`tine update <group>` moves the pins of a group of `[update.groups]`, see [Pull requests for pin
+updates](../../README.md#pull-requests-for-pin-updates). `--except` leaves a pin or a group alone, such as in
+`tine update tools --except ruff`.
 
-`bump` replaces the old release with the new one in each `strip_prefix`, and for a pin with a `url` also in
-each artifact name. A release with a leading `v`, such as `v1.2.3`, also replaces `1.2.3` in a name that
-doesn't contain `v1.2.3`. When the release of a pin with a `url` changes, `bump` downloads every artifact
-again (unless it has `signing_keys`) to compute its digest and size, and fails if a download ends early.
+`tine update` also fills in a new pin. Write the entry with `repository` or `url`, `release` and each
+platform's `artifact`, leave out `sha256` and `size`, and run `tine update` for that tool. An artifact name
+that contains the release version, such as `syft_1.54.1_linux_amd64.tar.gz` in release `v1.54.1`, is matched
+to the same file in the newest release.
+
+`tine update` replaces the old release with the new one in each `strip_prefix`, and for a pin with a `url`
+also in each artifact name. A release with a leading `v`, such as `v1.2.3`, also replaces `1.2.3` in a name
+that doesn't contain `v1.2.3`. When the release of a pin with a `url` changes, `tine update` downloads every
+artifact again (unless it has `signing_keys`) to compute its digest and size, and fails if a download ends
+early.

@@ -615,12 +615,12 @@ class TestLocalSettings(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, rf"\[github\] in .*{tine.LOCAL_SETTINGS} belongs in"):
             tine.project_settings(root)
 
-    def test_bump_section_only_in_tine_toml(self) -> None:
-        # The bump workflow runs the hook from tine.toml only. Check that tine refuses [bump] in
+    def test_update_section_only_in_tine_toml(self) -> None:
+        # The update workflow runs the hook from tine.toml only. Check that tine refuses [update] in
         # tine.local.toml.
         root = scratch(self)
-        (root / tine.LOCAL_SETTINGS).write_text('[bump]\nhook = "hook"\n')
-        with self.assertRaisesRegex(SystemExit, rf"\[bump\] in .*{tine.LOCAL_SETTINGS} belongs in"):
+        (root / tine.LOCAL_SETTINGS).write_text('[update]\nhook = "hook"\n')
+        with self.assertRaisesRegex(SystemExit, rf"\[update\] in .*{tine.LOCAL_SETTINGS} belongs in"):
             tine.project_settings(root)
 
     def test_local_unknown_key(self) -> None:
@@ -3075,7 +3075,7 @@ class TestInitBootstrap(RepositoryTestCase):
         self.assertEqual((self.into / ".buckconfig").read_text(), buckconfig)
 
     def test_it_writes_the_buckconfig_of_an_initialized_project(self) -> None:
-        # `tine bump` runs `init --bootstrap` with the newly pinned tine, which can render another
+        # `tine update` runs `init --bootstrap` with the newly pinned tine, which can render another
         # .buckconfig. Give an initialized project its checkout and a new setting in tine.toml, and check
         # that a second init writes the setting into .buckconfig.
         self.init()
@@ -3155,7 +3155,7 @@ class TestInitBootstrap(RepositoryTestCase):
 
 
 class TestRegenerateBootstrap(unittest.TestCase):
-    """A bump of the `tine` pin rewrites `bin/tine`, `.buckconfig` and workflows with the new tine."""
+    """An update of the `tine` pin rewrites `bin/tine`, `.buckconfig` and workflows with the new tine."""
 
     @override
     def setUp(self) -> None:
@@ -3173,7 +3173,7 @@ class TestRegenerateBootstrap(unittest.TestCase):
         return rewritten, runs
 
     def test_the_bootstrap_script_contains_the_marker(self) -> None:
-        # `tine bump` only rewrites a bin/tine that contains the marker. Check that the script that
+        # `tine update` only rewrites a bin/tine that contains the marker. Check that the script that
         # `init --bootstrap` copies into a project contains it.
         source = Path(tine.__file__).parent / "bootstrap.py"
         self.assertIn(tine.BOOTSTRAP_MARKER, source.read_text())
@@ -3200,15 +3200,15 @@ class TestRegenerateBootstrap(unittest.TestCase):
         # copy is returned for the commit, and that a workflow that stays the same is not.
         workflows = self.root / ".github" / "workflows"
         workflows.mkdir(parents=True)
-        (workflows / "bump.yml").write_text("old\n")
+        (workflows / "update.yml").write_text("old\n")
         (workflows / "ours.yml").write_text("ours\n")
         with self.command.open("a") as stream:
-            stream.write(f'if [ "$1" = github ]; then echo new > {workflows / "bump.yml"}; fi\n')
+            stream.write(f'if [ "$1" = github ]; then echo new > {workflows / "update.yml"}; fi\n')
         rewritten, _ = self.regenerate(["tine"])
-        self.assertEqual(rewritten, [self.command, self.root / ".buckconfig", workflows / "bump.yml"])
+        self.assertEqual(rewritten, [self.command, self.root / ".buckconfig", workflows / "update.yml"])
 
     def test_a_failed_update_leaves_the_command_alone(self) -> None:
-        # The update of the copies fails when tine.toml names no repository. `tine bump` then restores the
+        # The update of the copies fails when tine.toml names no repository. `tine update` then restores the
         # previous pin and needs bin/tine unchanged. Make the update fail, and check that
         # regenerate_bootstrap() stops before `init --bootstrap`.
         with self.command.open("a") as stream:
@@ -3244,7 +3244,7 @@ class TestGithubCommand(unittest.TestCase):
         self.configure.assert_called_once_with(self.root, self.root / "tine", self.gh, True)
 
     def test_update_workflows_downloads_no_gh(self) -> None:
-        # `tine bump` runs update-workflows when it moves the tine pin, and the command must not download
+        # `tine update` runs update-workflows when it moves the tine pin, and the command must not download
         # gh there. Check that it rewrites the copies without calling pinned_gh().
         tine.github_command(self.root, ["update-workflows"])
         self.write.assert_called_once_with(self.root, self.root / "tine", update=True)
@@ -3253,17 +3253,19 @@ class TestGithubCommand(unittest.TestCase):
     def test_pull_request_runs_with_the_pinned_gh(self) -> None:
         # The workflows run `tine github pull-request` with the options of pull_request.py. Check that
         # pull_request.run() gets the options and the pinned gh.
-        options = ["--name", "bump", "--label-description", "bumps", "--command", "true"]
+        options = ["--name", "lock-boxes", "--label-description", "updates", "--command", "true"]
         with unittest.mock.patch.object(pull_request, "run") as run:
             tine.github_command(self.root, ["pull-request", *options])
         args, program = run.call_args.args
-        self.assertEqual((args.name, args.label_description, args.command), ("bump", "bumps", "true"))
+        self.assertEqual(
+            (args.name, args.label_description, args.command), ("lock-boxes", "updates", "true")
+        )
         self.assertEqual(program, "/gh")
 
     def test_pull_request_outside_github_actions(self) -> None:
         # pull-request reads the variables that GitHub Actions sets. Run it without GITHUB_ACTIONS, and
         # check that it fails with a message instead of a traceback.
-        options = ["--name", "bump", "--label-description", "bumps", "--command", "true"]
+        options = ["--name", "lock-boxes", "--label-description", "updates", "--command", "true"]
         with unittest.mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""}):
             with self.assertRaisesRegex(SystemExit, "GitHub Actions workflow"):
                 tine.github_command(self.root, ["pull-request", *options])
@@ -3308,8 +3310,8 @@ class TestPinnedGh(unittest.TestCase):
         self.assertEqual(pinned.call_args.kwargs["member"], "gh_1_linux_arm64/bin/gh")
 
 
-class TestRunBumpHook(unittest.TestCase):
-    """`tine bump` runs the hook in [bump] of tine.toml after it moves pins."""
+class TestRunUpdateHook(unittest.TestCase):
+    """`tine update` runs the hook in [update] of tine.toml after it moves pins."""
 
     @override
     def setUp(self) -> None:
@@ -3327,29 +3329,29 @@ class TestRunBumpHook(unittest.TestCase):
         # The hook runs in the project root and reads a JSON object with the previous and new value of
         # each moved pin from stdin. Check that tine returns the files in the JSON object that the hook
         # prints, relative to the project root.
-        files = tine.run_bump_hook(self.root, "hook", {"fedora": ("a" * 40, "b" * 40)})
+        files = tine.run_update_hook(self.root, "hook", {"fedora": ("a" * 40, "b" * 40)})
         self.assertEqual(files, [self.root / "a", self.root / "b/c"])
         moved = {"moved": {"fedora": {"previous": "a" * 40, "new": "b" * 40}}}
         self.assertEqual(self.runs.read_text().splitlines(), [f"{self.root} {json.dumps(moved)}"])
 
     def test_no_moved_pin_runs_no_hook(self) -> None:
-        # A bump that moves no pin changes nothing that the hook could follow. Check that tine doesn't
+        # An update that moves no pin changes nothing that the hook could follow. Check that tine doesn't
         # run the hook, and runs nothing without a hook.
-        self.assertEqual(tine.run_bump_hook(self.root, "hook", {}), [])
-        self.assertEqual(tine.run_bump_hook(self.root, None, {"fedora": ("a", "b")}), [])
+        self.assertEqual(tine.run_update_hook(self.root, "hook", {}), [])
+        self.assertEqual(tine.run_update_hook(self.root, None, {"fedora": ("a", "b")}), [])
         self.assertFalse(self.runs.exists())
 
-    def test_a_failing_hook_fails_the_bump(self) -> None:
-        # bump.main() fails on a CalledProcessError. Check that a hook that exits with an error, without
+    def test_a_failing_hook_fails_the_update(self) -> None:
+        # update.main() fails on a CalledProcessError. Check that a hook that exits with an error, without
         # reading stdin, raises one.
         (self.root / "hook").write_text("#!/bin/sh\nexit 1\n")
         with self.assertRaises(subprocess.CalledProcessError):
-            tine.run_bump_hook(self.root, "hook", {"fedora": ("a", "b")})
+            tine.run_update_hook(self.root, "hook", {"fedora": ("a", "b")})
 
     def test_a_hook_without_files(self) -> None:
         # A hook that changes no file prints an object without `files`. Check that tine commits no file.
         self.hook("{}")
-        self.assertEqual(tine.run_bump_hook(self.root, "hook", {"fedora": ("a", "b")}), [])
+        self.assertEqual(tine.run_update_hook(self.root, "hook", {"fedora": ("a", "b")}), [])
 
     def test_invalid_output(self) -> None:
         # Check that tine refuses output that is no JSON object, an unknown key and files that are no list
@@ -3367,22 +3369,21 @@ class TestRunBumpHook(unittest.TestCase):
             with self.subTest(output=output):
                 self.hook(output)
                 with self.assertRaisesRegex(SystemExit, error):
-                    tine.run_bump_hook(self.root, "hook", {"fedora": ("a", "b")})
+                    tine.run_update_hook(self.root, "hook", {"fedora": ("a", "b")})
 
     def test_the_hook_in_tine_toml(self) -> None:
-        # Check that tine reads the hook from [bump] in tine.toml, and refuses an unknown key and a hook
-        # that is no relative path.
-        self.assertIsNone(tine.bump_hook(self.root, {}))
-        self.assertEqual(tine.bump_hook(self.root, {"bump": {"hook": "tools/hook"}}), "tools/hook")
+        # Check that tine reads the hook from [update] in tine.toml, and refuses a hook that isn't a
+        # relative path.
+        self.assertIsNone(tine.update_hook(self.root, {}))
+        self.assertEqual(tine.update_hook(self.root, {"update": {"hook": "tools/hook"}}), "tools/hook")
         tables: list[tuple[dict[str, object], str]] = [
-            ({"hooks": "hook"}, "unsupported keys: hooks"),
             ({"hook": "/hook"}, "must be a relative path"),
             ({"hook": "../hook"}, "must be a relative path"),
             ({"hook": 1}, "must be a relative path"),
         ]
         for table, error in tables:
             with self.subTest(table=table), self.assertRaisesRegex(SystemExit, error):
-                tine.bump_hook(self.root, {"bump": table})
+                tine.update_hook(self.root, {"update": table})
 
 
 class TestGitExcludes(RepositoryTestCase):
@@ -3910,59 +3911,310 @@ class TestMain(unittest.TestCase):
             tine.main(["box", "--", "pytest", "-q"])
         buck.assert_called_once_with(["-v", "0", "run", "//:box", "--", "pytest", "-q"])
 
-    def test_bump_updates_the_pins_of_the_project(self) -> None:
+    def test_lock_runs_the_catalog_tool(self) -> None:
+        # `tine lock` must run the catalog tool of the tine cell with its `lock` command and pass the
+        # arguments on.
+        with unittest.mock.patch.object(tine, "buck_command") as buck:
+            tine.main(["lock", "--check", "--go"])
+        buck.assert_called_once_with(
+            ["-v", "0", "run", "tine//tools:catalog", "--", "lock", "--check", "--go"]
+        )
+
+    def test_update_moves_the_tool_pins_of_the_project(self) -> None:
+        # `tine update` must pass the tools it names to update.main(), every tool without a name, and the
+        # ty configuration that exists. A project that uses tine's catalog has no catalog pins to move.
         with tempfile.TemporaryDirectory(prefix="tine-test.", dir="/var/tmp") as directory:
             root = Path(directory)
+            data = root / "tine.lock.json"
+            data.write_text(json.dumps({"ruff": {}, "go": {}}))
             (root / "ty.toml").touch()
             with (
                 unittest.mock.patch.object(tine, "project_root", return_value=root),
                 unittest.mock.patch.object(tine, "enter_project") as prepare,
-                unittest.mock.patch("bump.main") as main,
+                unittest.mock.patch.object(tine, "owns_catalog", return_value=False),
+                unittest.mock.patch.object(tine, "buck_command") as buck,
+                unittest.mock.patch("update.main") as main,
             ):
                 (root / "pyproject.toml").touch()
-                tine.main(["bump", "--all"])
+                tine.main(["update"])
                 (root / "ty.toml").unlink()
-                tine.main(["bump", "--tool", "ruff"])
+                tine.main(["update", "ruff", "--commit"])
                 (root / "pyproject.toml").unlink()
-                tine.main(["bump", "--tool", "go"])
+                tine.main(["update", "tools"])
         self.assertEqual(
             [call.args[2] for call in prepare.call_args_list],
-            [["bump", "--all"], ["bump", "--tool", "ruff"], ["bump", "--tool", "go"]],
+            [["update"], ["update", "ruff", "--commit"], ["update", "tools"]],
         )
-        data = root / "tine.lock.json"
         self.assertEqual(
-            [call.args[:3] for call in main.call_args_list],
+            [call.args[:4] for call in main.call_args_list],
             [
-                (data, root / "ty.toml", ["--all"]),
-                (data, root / "pyproject.toml", ["--tool", "ruff"]),
-                (data, None, ["--tool", "go"]),
+                (data, root / "ty.toml", ["ruff", "go"], False),
+                (data, root / "pyproject.toml", ["ruff"], True),
+                (data, None, ["ruff", "go"], False),
             ],
         )
+        buck.assert_not_called()
 
-    def test_bump_reads_the_pins_next_to_the_configuration(self) -> None:
-        # A project with tine.toml in tine/ keeps tine.lock.json in tine/ as well. Check that bump
-        # updates that file, and that a moved pin reaches regenerate_bootstrap() and the hook in
+    def test_update_moves_the_catalog_pins_of_a_project_with_its_own_catalog(self) -> None:
+        # A name that isn't a tool is a pin of the project's catalog. Check that `tine update` runs the
+        # catalog tool with it and with --except, that a bare `tine update` also updates every catalog pin,
+        # that an unknown catalog pin fails before the tool pins move, and that a project that uses tine's
+        # catalog refuses a catalog pin.
+        root = scratch(self)
+        (root / tine.PINS).write_text(json.dumps({"ruff": {}}))
+        (root / ".buckconfig").write_text("[cells]\n  root = .\n  catalog = catalog\n")
+        (root / "catalog").mkdir()
+        (root / "catalog" / "pins.json").write_text(json.dumps({"fedora.rawhide": {}, "arch.rolling": {}}))
+        with (
+            unittest.mock.patch.object(tine, "project_root", return_value=root),
+            unittest.mock.patch.object(tine, "enter_project"),
+            unittest.mock.patch.object(tine, "owns_catalog", return_value=True) as owns,
+            unittest.mock.patch.object(tine, "bind_glibc_loader"),
+            unittest.mock.patch.object(tine, "buck_command") as buck,
+            unittest.mock.patch("subprocess.run") as run,
+            unittest.mock.patch("update.main") as main,
+        ):
+            # With only catalog pins, the catalog tool runs in this process.
+            tine.main(["update", "fedora.rawhide", "--except", "arch.rolling", "--commit"])
+            catalog = ["update", "fedora.rawhide", "--except=arch.rolling", "--commit"]
+            buck.assert_called_once_with(["-v", "0", "run", "tine//tools:catalog", "--", *catalog])
+            main.assert_not_called()
+            # update.main() would move ruff before the catalog tool fails on fedora.rawhid.
+            with self.assertRaisesRegex(SystemExit, "has no pin fedora.rawhid"):
+                tine.main(["update", "ruff", "fedora.rawhid"])
+            main.assert_not_called()
+            # With tool and catalog pins, the tool pins move first. The catalog update then runs through
+            # bin/tine, because bin/tine runs the tine of a moved tine pin. update exits with the status
+            # of bin/tine.
+            run.return_value.returncode = 3
+            (root / tine.COMMAND).parent.mkdir()
+            (root / tine.COMMAND).write_text(f"# {tine.BOOTSTRAP_MARKER}\n")
+            with self.assertRaises(SystemExit) as raised:
+                tine.main(["update"])
+            self.assertEqual(raised.exception.code, 3)
+            self.assertEqual(main.call_args.args[2], ["ruff"])
+            run.assert_called_once_with([root / tine.COMMAND, "update", "catalog"], cwd=root)
+            # A bin/tine that `tine init --bootstrap` didn't write is a command of the project's own, so
+            # this tine updates the catalog.
+            (root / tine.COMMAND).write_text("#!/bin/sh\n")
+            with self.assertRaises(SystemExit):
+                tine.main(["update"])
+            self.assertEqual(run.call_args.args[0][0], tine.COMMAND_PATH)
+            # A project that uses tine's catalog can't move a catalog pin.
+            owns.return_value = False
+            with self.assertRaisesRegex(SystemExit, "fedora.rawhide. The project uses tine's catalog"):
+                tine.main(["update", "fedora.rawhide"])
+
+    def test_update_reads_the_pins_next_to_the_configuration(self) -> None:
+        # A project with tine.toml in tine/ keeps tine.lock.json in tine/ as well. Check that update
+        # moves the pins in that file, and that a moved pin reaches regenerate_bootstrap() and the hook in
         # tine/tine.toml. The callback returns the files of both, which `--commit` commits.
         root = scratch(self)
         (root / tine.CONFIG_DIR).mkdir()
-        (root / tine.CONFIG_DIR / tine.CONFIG).write_text('[bump]\nhook = "tools/hook"\n')
+        (root / tine.CONFIG_DIR / tine.CONFIG).write_text('[update]\nhook = "tools/hook"\n')
+        (root / tine.CONFIG_DIR / tine.PINS).write_text(json.dumps({"tine": {}}))
         moved = {"tine": ("a" * 40, "b" * 40)}
         with (
             unittest.mock.patch.object(tine, "project_root", return_value=root),
             unittest.mock.patch.object(tine, "enter_project"),
+            unittest.mock.patch.object(tine, "owns_catalog", return_value=False),
             unittest.mock.patch.object(
                 tine, "regenerate_bootstrap", return_value=[root / "a"]
             ) as regenerate,
-            unittest.mock.patch.object(tine, "run_bump_hook", return_value=[root / "b"]) as hook,
-            unittest.mock.patch("bump.main") as main,
+            unittest.mock.patch.object(tine, "run_update_hook", return_value=[root / "b"]) as hook,
+            unittest.mock.patch("update.main") as main,
         ):
-            tine.main(["bump", "--all"])
-            path, _, _, callback = main.call_args.args
+            tine.main(["update"])
+            path, _, _, _, callback = main.call_args.args
             files = callback(moved)
         self.assertEqual(path, root / tine.CONFIG_DIR / tine.PINS)
         self.assertEqual(files, [root / "a", root / "b"])
         regenerate.assert_called_once_with(root, moved)
         hook.assert_called_once_with(root, "tools/hook", moved)
+
+    def test_owns_catalog_only_outside_the_tine_checkout(self) -> None:
+        # owns_catalog() must count tine's own repository and a catalog cell outside the tine checkout,
+        # and not a catalog cell inside it, which is tine's catalog.
+        for cells, owned in (
+            ({"tine": ".", "catalog": "catalog"}, True),
+            ({"tine": "tine", "catalog": "catalog"}, True),
+            ({"tine": "tine", "catalog": "tine/catalog"}, False),
+            ({"tine": "tine"}, False),
+        ):
+            with (
+                self.subTest(cells=cells),
+                unittest.mock.patch.object(tine, "read_project_buckconfig", return_value={"cells": cells}),
+            ):
+                self.assertEqual(tine.owns_catalog(Path("/project"), {}), owned)
+
+    def test_owns_catalog_reads_the_cells_of_tine_toml(self) -> None:
+        # .buckconfig only contains a cell that tine.toml declares after the next `tine buck`. Check that
+        # owns_catalog() counts a catalog cell that only tine.toml declares.
+        root = scratch(self)
+        (root / ".buckconfig").write_text("[cells]\n  root = .\n  tine = tine\n")
+        settings: dict[str, dict[str, object]] = {tine.BUCKCONFIG: {"cells": {"catalog": "catalog"}}}
+        self.assertFalse(tine.owns_catalog(root, {}))
+        self.assertTrue(tine.owns_catalog(root, settings))
+
+    def test_update_groups_are_checked(self) -> None:
+        # [update.groups] in tine.toml must map a group name to a list of pins. Check that update_groups()
+        # returns the groups, and that it refuses an unknown key in [update], a reserved group name, a name
+        # that git refuses in a branch or that contains a dot, a pin in two groups and a group that lists
+        # another group.
+        root = scratch(self)
+        groups = {"toolchain": ["buck2", "ruff"], "fedora": ["fedora.rawhide"]}
+        self.assertEqual(tine.update_groups(root, {tine.UPDATE: {"groups": groups}}), groups)
+        for bad, message in (
+            ({"other": ["ruff"]}, "not a group name"),
+            ({"Tool chain": ["ruff"]}, "not a group name"),
+            ({"a--b": ["ruff"]}, "not a group name"),
+            ({"x.lock": ["ruff"]}, "not a group name"),
+            ({"fedora.rawhide": ["ruff"]}, "not a group name"),
+            ({"toolchain": "ruff"}, "must be a list of pins"),
+            ({"a": ["ruff"], "b": ["ruff"]}, "ruff is in the groups a and b"),
+            ({"a": ["b"], "b": ["ruff"]}, "lists the group b"),
+        ):
+            with self.subTest(groups=bad), self.assertRaisesRegex(SystemExit, message):
+                tine.update_groups(root, {tine.UPDATE: {"groups": bad}})
+        with self.assertRaisesRegex(SystemExit, "unsupported keys: lcok"):
+            tine.update_groups(root, {tine.UPDATE: {"lcok": []}})
+
+    def test_update_selects_the_pins_of_groups(self) -> None:
+        # select_pins() must expand a group into its pins, and `other` into every pin that no group lists.
+        # `other` leaves out the grouped catalog pins with --except, and a group that lists `catalog`
+        # leaves `other` without catalog pins. A name next to `other` keeps its pins, and --except takes
+        # pins and groups.
+        tools = ["buck2", "ruff", "ty"]
+        groups = {"toolchain": ["buck2", "ruff"], "fedora": ["fedora.rawhide"]}
+        self.assertEqual(
+            tine.select_pins(["toolchain"], [], groups, tools, True), (["buck2", "ruff"], None, [])
+        )
+        self.assertEqual(tine.select_pins(["fedora"], [], groups, tools, True), ([], ["fedora.rawhide"], []))
+        self.assertEqual(
+            tine.select_pins(["other"], [], groups, tools, True), (["ty"], [], ["fedora.rawhide"])
+        )
+        self.assertEqual(tine.select_pins(["other"], [], groups, tools, False), (["ty"], None, []))
+        self.assertEqual(tine.select_pins([], ["ruff"], {}, tools, True), (["buck2", "ty"], [], []))
+        catalog = {"pins": ["catalog"]}
+        self.assertEqual(tine.select_pins(["other"], [], catalog, tools, True), (tools, None, []))
+        self.assertEqual(tine.select_pins([], [], groups, tools, True), (tools, [], []))
+        self.assertEqual(
+            tine.select_pins(["other", "toolchain"], [], groups, tools, True),
+            (tools, [], ["fedora.rawhide"]),
+        )
+        self.assertEqual(tine.select_pins([], ["toolchain"], groups, tools, True), (["ty"], [], []))
+        self.assertEqual(tine.select_pins(["catalog", "other"], [], groups, tools, True), (["ty"], [], []))
+        self.assertEqual(
+            tine.select_pins(["fedora.rawhide"], ["arch.rolling"], {}, tools, True),
+            ([], ["fedora.rawhide"], ["arch.rolling"]),
+        )
+        with self.assertRaisesRegex(SystemExit, "like the pin ruff"):
+            tine.select_pins(["ruff"], [], {"ruff": ["ty"]}, tools, True)
+        # A group that lists `tools` or `catalog` already contains each pin of that file.
+        for overlap in ({"a": ["tools"], "b": ["ruff"]}, {"a": ["catalog"], "b": ["fedora.rawhide"]}):
+            with self.subTest(groups=overlap), self.assertRaisesRegex(SystemExit, "next to"):
+                tine.select_pins([], [], overlap, tools, True)
+        # An --except name that no selected pin matches is a mistake, such as a mistyped tool.
+        for names, owned in ((["toolchain"], True), ([], False)):
+            with self.subTest(names=names), self.assertRaisesRegex(SystemExit, "rufff names no pin"):
+                tine.select_pins(names, ["rufff"], groups, tools, owned)
+
+    def test_update_other_passes_the_grouped_catalog_pins_on(self) -> None:
+        # `tine update other` must move the tools that no group lists, and run the catalog tool for every
+        # catalog pin except the grouped ones. A grouped go.releases target without a pin must not fail the
+        # update.
+        root = scratch(self)
+        (root / tine.PINS).write_text(json.dumps({"ruff": {}, "ty": {}}))
+        groups = 'lint = ["ruff"]\nfedora = ["fedora.rawhide"]\ngo = ["go.releases"]\n'
+        (root / tine.CONFIG).write_text(f"[update.groups]\n{groups}")
+        (root / ".buckconfig").write_text("[cells]\n  root = .\n  catalog = catalog\n")
+        (root / "catalog").mkdir()
+        (root / "catalog" / "pins.json").write_text(json.dumps({"fedora.rawhide": {}, "arch.rolling": {}}))
+        with (
+            unittest.mock.patch.object(tine, "project_root", return_value=root),
+            unittest.mock.patch.object(tine, "enter_project"),
+            unittest.mock.patch.object(tine, "owns_catalog", return_value=True),
+            unittest.mock.patch.object(tine, "bind_glibc_loader"),
+            unittest.mock.patch("subprocess.run") as run,
+            unittest.mock.patch("update.main") as main,
+        ):
+            run.return_value.returncode = 0
+            with self.assertRaises(SystemExit):
+                tine.main(["update", "other", "--commit"])
+            self.assertEqual(main.call_args.args[2:4], (["ty"], True))
+            excepted = ["--except=fedora.rawhide", "--except=go.releases"]
+            self.assertEqual(run.call_args.args[0][1:], ["update", "catalog", *excepted, "--commit"])
+
+    def test_github_update_opens_one_pull_request_per_group(self) -> None:
+        # `tine github update` must make one change per group of [update.groups] and one for `other`, each
+        # with its own name and the project's bin/tine.
+        root = scratch(self)
+        (root / tine.CONFIG_DIR).mkdir()
+        (root / tine.CONFIG_DIR / tine.CONFIG).write_text('[update.groups]\nlint = ["ruff"]\n')
+        (root / tine.CONFIG_DIR / tine.PINS).write_text(json.dumps({"ruff": {}}))
+        with (
+            unittest.mock.patch.object(tine, "project_root", return_value=root),
+            unittest.mock.patch.object(tine, "enter_project"),
+            unittest.mock.patch.object(tine, "pinned_gh", return_value=Path("/gh")),
+            unittest.mock.patch("pull_request.run_each") as run_each,
+        ):
+            tine.main(["github", "update"])
+        self.assertEqual(
+            run_each.call_args.args[0],
+            [
+                ("update-lint", "tine/bin/tine update lint --commit"),
+                ("update-other", "tine/bin/tine update other --commit"),
+            ],
+        )
+        # Without [update.groups], the only change is `other`, which moves every pin.
+        (root / tine.CONFIG_DIR / tine.CONFIG).write_text("")
+        with (
+            unittest.mock.patch.object(tine, "project_root", return_value=root),
+            unittest.mock.patch.object(tine, "enter_project"),
+            unittest.mock.patch.object(tine, "pinned_gh", return_value=Path("/gh")),
+            unittest.mock.patch("pull_request.run_each") as run_each,
+        ):
+            tine.main(["github", "update"])
+        self.assertEqual(
+            run_each.call_args.args[0], [("update-other", "tine/bin/tine update other --commit")]
+        )
+
+    def test_update_refuses_except_other(self) -> None:
+        # `other` is the remaining pins of a run, not a pin or a group. Check that `--except other` fails.
+        with self.assertRaisesRegex(SystemExit, "not `other`"):
+            tine.pin_selection(scratch(self), {}, [], ["other"], False)
+
+    def test_update_starts_the_cache_shim_before_it_enters_the_mounts(self) -> None:
+        # buck_command() only starts the cache shim outside the namespace of the project mounts, and the
+        # catalog update runs Buck inside it. Check that `tine update` in a project with its own catalog
+        # binds the glibc loader and starts the shim before it enters the namespace. A project that uses
+        # tine's catalog moves no catalog pin, so check that `tine update` there doesn't bind the loader or
+        # start the shim.
+        root = scratch(self)
+        (root / tine.PINS).write_text(json.dumps({"ruff": {}}))
+        calls = unittest.mock.Mock()
+        with (
+            # With TINE_MOUNTS set, prepare_buck() calls cache_shim.running() instead of cache_shim.ensure().
+            # A `tine box` shell exports TINE_MOUNTS.
+            unittest.mock.patch.dict(os.environ),
+            unittest.mock.patch.object(tine, "project_root", return_value=root),
+            unittest.mock.patch.object(tine.cache_shim, "settings", return_value="cache"),
+            unittest.mock.patch.object(tine, "bind_glibc_loader", calls.bind),
+            unittest.mock.patch.object(tine.cache_shim, "ensure", calls.start),
+            unittest.mock.patch.object(tine.cache_shim, "export"),
+            unittest.mock.patch.object(tine, "enter_project", calls.enter),
+            unittest.mock.patch.object(tine, "owns_catalog", return_value=True) as owns,
+            unittest.mock.patch.object(tine, "buck_command"),
+            unittest.mock.patch("update.main"),
+        ):
+            os.environ.pop(tine.TINE_MOUNTS_ENV, None)
+            tine.main(["update", "catalog"])
+            self.assertEqual([call[0] for call in calls.mock_calls], ["bind", "start", "enter"])
+            self.assertEqual(calls.start.call_args.args[0], "cache")
+            calls.reset_mock()
+            owns.return_value = False
+            tine.main(["update", "tools"])
+            self.assertEqual([call[0] for call in calls.mock_calls], ["enter"])
 
     def test_no_such_command(self) -> None:
         with self.assertRaisesRegex(SystemExit, "no such command: nope"):

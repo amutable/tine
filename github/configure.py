@@ -1,25 +1,24 @@
 # SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
 # SPDX-License-Identifier: MPL-2.0
 
-"""Set up the GitHub workflows that open pull requests for a project's bumps and catalog refreshes.
+"""Set up the GitHub workflow that opens pull requests for a project's pin updates.
 
-`tine github configure` copies tine's bump workflow into a project, and tine's refresh-catalog workflow if
-the project has a catalog cell of its own. Each copy starts with the GENERATED line. The command also sets
-up the deploy key that the workflows push with. In tine's own checkout, it sets up only the deploy key.
+`tine github configure` copies tine's update workflow into a project. The copy starts with the GENERATED
+line. The command also sets up the deploy key that the workflow pushes with. In tine's own checkout, it sets
+up only the deploy key.
 
-`tine github update-workflows` rewrites the copies that start with the GENERATED line. `tine bump` runs it
+`tine github update-workflows` rewrites the copy if it starts with the GENERATED line. `tine update` runs it
 when it moves the tine pin. A workflow without the GENERATED line stays as it is.
 
-A project names its repository in the `repository` key of the [github] table of tine.toml. Each copy runs
+A project names its repository in the `repository` key of the [github] table of tine.toml. The copy runs
 its job only in that repository, and forks of the project skip the job.
 
 A project that pins private repositories maps their URLs to the names of the GitHub secrets that contain
-their tokens, in the [github.credentials] table of tine.toml. Each copy then sets up git with those tokens
+their tokens, in the [github.credentials] table of tine.toml. The copy then sets up git with those tokens
 before its first bin/tine command.
 """
 
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -36,7 +35,7 @@ CELL = "tine"
 CONFIG = "tine.toml"
 COMMAND = "bin/tine"
 WORKFLOWS = Path(".github/workflows")
-NAMES = ("bump", "refresh-catalog")
+NAME = "update"
 # tine's workflows run the actions of tine's own repository. In a project, the actions are in the
 # checkout that bin/tine clones.
 ACTIONS = "uses: ./.github/actions/"
@@ -73,15 +72,6 @@ def committed_settings(cell: Path) -> dict[str, Any]:
     """
     path = cell.parent / CONFIG
     return tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-
-
-def own_catalog(root: Path, cell: Path) -> bool:
-    """Return whether the committed tine.toml declares a catalog cell outside the tine checkout."""
-    catalog = committed_settings(cell).get("buckconfig", {}).get("cells", {}).get("catalog")
-    checkout = cell.relative_to(root)
-    # Without a catalog of its own, the project builds with the catalog in the tine checkout. tine's
-    # own refresh workflow updates that catalog.
-    return isinstance(catalog, str) and not Path(os.path.normpath(catalog)).is_relative_to(checkout)
 
 
 def github_settings(cell: Path) -> dict[str, Any]:
@@ -179,60 +169,53 @@ def credentials_step(table: dict[str, str], indent: str) -> str:
 
 
 def write_project(root: Path, cell: Path, update: bool) -> None:
-    """Copy tine's workflows from the tine `cell` into the project, and rewrite the copies with GENERATED.
+    """Copy tine's update workflow from the tine `cell` into the project, and rewrite a copy with GENERATED.
 
-    With `update`, write no missing workflow. A project that deleted a workflow does not get it back.
+    With `update`, write no missing copy. A project that deleted the copy does not get it back.
     """
-    # tine's own checkout has no copies of its workflows.
+    # tine's own checkout has no copy of its workflow.
     if cell == root:
         return
-    directory = cell.parent.relative_to(root)
-    names = []
-    for name in NAMES:
-        path = root / WORKFLOWS / f"{name}.yml"
-        if path.exists():
-            if not path.read_text(encoding="utf-8").startswith(GENERATED):
-                print(f"tine: {path} has no @generated line, left alone", file=sys.stderr)
-                continue
-        elif update or (name == "refresh-catalog" and not own_catalog(root, cell)):
-            continue
-        names.append(name)
-    # `tine bump` runs `tine github update-workflows` when it moves the tine pin of a project that
-    # `tine init --bootstrap` set up. The command must not fail on a mistake in [github] when the project has
-    # no copy to write.
-    if not names:
+    path = root / WORKFLOWS / f"{NAME}.yml"
+    if path.exists():
+        if not path.read_text(encoding="utf-8").startswith(GENERATED):
+            print(f"tine: {path} has no @generated line, left alone", file=sys.stderr)
+            return
+    elif update:
         return
+    directory = cell.parent.relative_to(root)
+    # `tine update` runs `tine github update-workflows` when it moves the tine pin of a project that
+    # `tine init --bootstrap` set up. The command must not fail on a mistake in [github] when the project has
+    # no copy to write. write_project() therefore reads [github] only when it writes the copy.
     repository = repository_name(cell)
     table = credentials(cell)
-    for name in names:
-        path = root / WORKFLOWS / f"{name}.yml"
-        if repository is None:
-            fail(
-                f'{path} needs the repository of the project. Add repository = "<owner>/<name>" to [github]'
-                f" in {cell.parent / CONFIG} and run the command again."
-            )
-        source = cell / WORKFLOWS / f"{name}.yml"
-        text = GENERATED + source.read_text(encoding="utf-8")
-        # Each of tine's workflows contains ACTIONS, COMMAND, CREDENTIALS and GUARD. str.replace() and
-        # re.sub() change nothing when the text is missing. The copy would then contain a reworded line
-        # unchanged. A copy that keeps tine's GUARD, for example, never runs its job.
-        for old in (ACTIONS, COMMAND, CREDENTIALS, GUARD):
-            if old not in text:
-                fail(f"{source} contains no {old!r}, which the copies for projects replace")
-        text = text.replace(ACTIONS, f"uses: ./{(directory / CELL).as_posix()}/.github/actions/")
-        # A project that keeps tine.toml in tine/ runs tine/bin/tine.
-        text = text.replace(COMMAND, (directory / COMMAND).as_posix())
-        # A URL can contain bin/tine. The step goes in after the replacement of COMMAND, which would
-        # otherwise change the URL.
-        text = re.sub(
-            rf"^( *){re.escape(CREDENTIALS)}\n",
-            lambda match: credentials_step(table, match[1]) if table else "",
-            text,
-            flags=re.MULTILINE,
+    if repository is None:
+        fail(
+            f'{path} needs the repository of the project. Add repository = "<owner>/<name>" to [github]'
+            f" in {cell.parent / CONFIG} and run the command again."
         )
-        text = text.replace(GUARD, f"if: github.repository == '{repository}'")
-        atomic_write_text(path, text)
-        print(f"tine: wrote {path}", file=sys.stderr)
+    source = cell / WORKFLOWS / f"{NAME}.yml"
+    text = GENERATED + source.read_text(encoding="utf-8")
+    # tine's update workflow contains ACTIONS, COMMAND, CREDENTIALS and GUARD. str.replace() and
+    # re.sub() change nothing when the text is missing. The copy would then contain a reworded line
+    # unchanged. A copy that keeps tine's GUARD, for example, never runs its job.
+    for old in (ACTIONS, COMMAND, CREDENTIALS, GUARD):
+        if old not in text:
+            fail(f"{source} contains no {old!r}, which the copy for a project replaces")
+    text = text.replace(ACTIONS, f"uses: ./{(directory / CELL).as_posix()}/.github/actions/")
+    # A project that keeps tine.toml in tine/ runs tine/bin/tine.
+    text = text.replace(COMMAND, (directory / COMMAND).as_posix())
+    # A URL can contain bin/tine. The step goes in after the replacement of COMMAND, which would
+    # otherwise change the URL.
+    text = re.sub(
+        rf"^( *){re.escape(CREDENTIALS)}\n",
+        lambda match: credentials_step(table, match[1]) if table else "",
+        text,
+        flags=re.MULTILINE,
+    )
+    text = text.replace(GUARD, f"if: github.repository == '{repository}'")
+    atomic_write_text(path, text)
+    print(f"tine: wrote {path}", file=sys.stderr)
 
 
 def check_project(root: Path, cell: Path) -> None:
@@ -242,7 +225,7 @@ def check_project(root: Path, cell: Path) -> None:
     # check out submodules.
     command = cell.parent / COMMAND
     if not command.is_file() or command.is_symlink():
-        fail(f"the workflows need {command.relative_to(root)}; run `tine init --bootstrap`")
+        fail(f"the update workflow needs {command.relative_to(root)}; run `tine init --bootstrap`")
 
 
 def setup_deploy_key(

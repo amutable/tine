@@ -56,11 +56,11 @@ have to be buildable from a committed pin at all.
 
 Each release consists of targets named `<family>.<release>.<role>`, for example
 `catalog//:fedora.rawhide.package-manager` or `catalog//:arch.rolling.release`. The snapshot of each release
-is pinned in the catalog's `pins.json`, keyed by the release name. What refresh derives from the pins is
+is pinned in the catalog's `pins.json`, keyed by the release name. What `tine lock` derives from the pins is
 committed under [`catalog/snapshot/`](../catalog/snapshot/): repository metadata in
 `snapshot/repo/*.<architecture>.json` and frozen box transactions in `snapshot/box/*.<architecture>.json`.
-Normal builds therefore never touch the network; `refresh-catalog --advance` (below) advances the pins. The
-naming scheme and the pinning mechanism are described in [architecture.md](../design/architecture.md).
+Normal builds therefore never touch the network; `tine update` (below) moves the pins. The naming scheme and
+the pinning mechanism are described in [architecture.md](../design/architecture.md).
 
 A project can declare its own catalog with the same macros. Point the `catalog` cell at its directory in
 `tine.toml`:
@@ -80,10 +80,10 @@ Every pinned repository reads its snapshot from `pins.json` in the root of the c
 `BUCK` file names no snapshot. The repositories of a release read the pin keyed by the release name. A
 repository declared on its own reads the pin keyed by its `pin_group`, by default its name without
 `.repository`. Outside the root package of the catalog cell, the key starts with the package, such as
-`root//boxes:extra`, because `refresh-catalog --advance` moves a pin only together with every repository that
-reads it. Only a project with its own catalog cell can declare pinned repositories. A project without one
-reads the `pins.json` of tine's catalog, and `refresh-catalog --advance` refuses to write that file. The
-file has to exist, `{}` when nothing is pinned. Each pin is an object with the snapshot in `snapshot`:
+`root//boxes:extra`, because `tine update` moves a pin only together with every repository that reads it.
+Only a project with its own catalog cell can declare pinned repositories. A project without one reads the
+`pins.json` of tine's catalog, and `tine update` refuses to write that file. The file has to exist, `{}` when
+nothing is pinned. Each pin is an object with the snapshot in `snapshot`:
 
 ```json
 {
@@ -93,7 +93,10 @@ file has to exist, `{}` when nothing is pinned. Each pin is an object with the s
 }
 ```
 
-`refresh-catalog --advance` moves the pins in that file.
+`tine update` moves the pins in that file. `tine update fedora.rawhide` moves one pin, and
+`tine update catalog` moves every pin in the file. It also pins a `go.releases` target of the catalog's
+`BUCK` file that has no pin yet, and locks every repository of that `BUCK` file, including the repositories
+without a pin.
 
 tine's own boxes, such as its tools and the box that generates signing keys, build from the catalog's default
 release. A release has boxes only for the architectures it serves, so its images build only on a host of one
@@ -179,16 +182,18 @@ fails, because it builds the package manager of every release without choosing a
 The wrapper commands work from anywhere in the root project:
 
 ```sh
-tine buck run tine//tools:refresh-catalog
-tine buck run tine//tools:verify-catalog
+tine lock
+tine lock --check
+tine update
 tine buck run tine//tools:fmt
 tine buck run tine//tools:check
 ```
 
-`refresh-catalog` refreshes the `catalog//` cell, which is the project's catalog if it declares one. A
-project declares its releases, and the repositories and go.releases targets that read a pin, in the root
-package of that cell, because tine fails to load them anywhere else. `verify-catalog` performs the same
-generation and fails when the committed JSON differs. The pinning and refresh mechanism is described in
+`tine lock` writes the repository snapshots and box locks of the `catalog//` cell from the pins, which is the
+project's catalog if it declares one. It moves no pin. A project declares its releases, and the repositories
+and go.releases targets that read a pin, in the root package of that cell, because tine fails to load them
+anywhere else. `tine lock --check` performs the same generation and fails when the committed JSON differs.
+`tine update` moves the pins, then locks the catalog. The pinning and lock mechanism is described in
 [architecture.md](../design/architecture.md).
 
 ## Declaring an image
@@ -1124,7 +1129,7 @@ project's `tine.lock.json`, and download it with [`http.file()`](http.md#declari
 }
 ```
 
-`tine bump` fills in `sha256` and `size`, and with a `releases` index moves the pins to the newest
+`tine update` fills in `sha256` and `size`, and with a `releases` index moves the pins to the newest
 release, see [The pin](http.md#the-pin).
 
 ```Starlark
@@ -1676,30 +1681,30 @@ an image from those packages. Neither target exists in this repository.
 
 ## Updating pinned tools
 
-`bump` refreshes the pinned tool releases against their upstream GitHub releases. A pin with a `url`
+`tine update` moves the pinned tool releases to their newest upstream GitHub releases. A pin with a `url`
 moves to the newest release in the index that its `releases` names.
 
 Update one or more pinned tools by name (`buck2`, `starlark-fmt`, `python3`, `ruff`, `ty`, `syft`,
 `cargo-auditable`, `seaweedfs`, `go`, `gh`):
 
 ```sh
-tine bump --tool ruff --tool ty
+tine update ruff ty
 ```
 
 Update all tools:
 
 ```sh
-tine bump --all
+tine update tools
 ```
 
-Each tool is resolved to its latest upstream release, and its `release`, `artifact`, `sha256` and `size`
-are rewritten in place. For a pin with a `url`, `bump` downloads each new artifact to compute its digest and
-size. The pattern of the `go` pin matches only Go 1.27 releases. Change the pattern to move the pin to
+Each tool is resolved to its latest upstream release, and its `release`, `artifact`, `sha256` and `size` are
+rewritten in place. For a pin with a `url`, `tine update` downloads each new artifact to compute its digest
+and size. The pattern of the `go` pin matches only Go 1.27 releases. Change the pattern to move the pin to
 another minor version. Add `--commit` to record the result as a git commit whose message itemizes each
 update.
 
 Buck2 is declared like the rest, and `starlark-fmt` ships from the same fork release, so one run keeps
 the two on one tag. `bin/tine` fetches Buck2 itself, and `gh` for `tine github`. Buck2 then fetches the rest.
 
-`bump` keeps `python3` on the minor version that `python-version` in `ty.toml` sets. Moving to a new minor
-version is a deliberate change to `ty.toml`.
+`tine update` keeps `python3` on the minor version that `python-version` in `ty.toml` sets. Moving to a new
+minor version is a deliberate change to `ty.toml`.

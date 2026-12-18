@@ -30,13 +30,13 @@ python.test(
     srcs = [
         "bootstrap.py",
         "bootstrap_test.py",
-        "bump.py",
-        "bump_test.py",
         "cache_shim.py",
         "cache_shim_test.py",
         "tine",
         "tine.py",
         "tine_test.py",
+        "update.py",
+        "update_test.py",
         "//:buckconfig",
     ],
 )

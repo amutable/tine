@@ -493,7 +493,7 @@ def new(
     release's `repository_universe` as well as `release`, which its locks resolve with.
 
     A root box resolves its locks in itself, so it has to be built before its first lock exists. Until
-    refresh-catalog has written the lock for the host's architecture, `resolver_box` resolves and
+    `tine lock` has written the lock for the host's architecture, `resolver_box` resolves and
     installs the root box, as it does for any other box. `resolver_box` must contain the package
     manager of the root box's package system. It defaults to the root box of another release of the
     same family that `catalog//:releases.bzl` lists. Once the lock exists, a root box ignores its
@@ -509,7 +509,7 @@ def new(
     local repositories.
 
     `architectures` are the ones this box keeps a committed lock for: it is built for the host's
-    alone, but refresh-catalog writes a lock per architecture, so a build on any of them has one to
+    alone, but `tine lock` writes a lock per architecture, so a build on any of them has one to
     start from. A box that names none resolves during the build instead.
     A box with a `parent` can only keep a lock for an architecture that its parent keeps one for.
 
@@ -542,7 +542,7 @@ def new(
     stem = name.removesuffix(".box")
     packages = _DEFAULT_PACKAGES + packages + _LIBSECCOMP
 
-    # The lock of each architecture, None until refresh-catalog has written one. A box that keeps
+    # The lock of each architecture, None until `tine lock` has written one. A box that keeps
     # none has nothing to select over and resolves during the build instead.
     locks = {}
     for arch in architectures:
@@ -582,10 +582,10 @@ def new(
     if root and architecture.host() not in architectures:
         lock_compatible_with = select({"DEFAULT": select_incompatible("{} keeps no lock for this host".format(name))})
 
-    # A root box resolves its locks in itself, also while its `resolver_box` builds it. verify-catalog
+    # A root box resolves its locks in itself, also while its `resolver_box` builds it. `tine lock --check`
     # resolves the locks in the root box too. The package manager in `resolver_box` can pick other
     # packages than the package manager in the root box, so a first lock from `resolver_box` could fail
-    # verify-catalog.
+    # `tine lock --check`.
     for arch in architectures:
         _box_lock(
             # Keep in sync with BOX_LOCK_INFIX in tools/catalog.py.

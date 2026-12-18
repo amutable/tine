@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
 # SPDX-License-Identifier: MPL-2.0
 
-"""Refresh pure catalog snapshots, then resolve box transactions against those pins.
+"""Write pure catalog snapshots from the pins, then resolve box transactions against them.
 
-With `--advance`, repositories pinned to a mirror that publishes snapshots first advance their pin in
-the catalog's pins.json to the newest snapshot: a koji compose directory lists its composes and says
-which have finished, the Arch Linux Archive publishes a tree per day and records when it last
-finished one, and the Debian archive lists every timestamp it holds. Repositories of one pin group
-advance together, and rolling back means editing the pin.
+`update` first advances the pins in the catalog's pins.json. A repository pinned to a mirror that
+publishes snapshots advances to the newest snapshot: a koji compose directory lists its composes and says
+which have finished, the Arch Linux Archive publishes a tree per day and records when it last finished
+one, and the Debian archive lists every timestamp it holds. Repositories of one pin group advance
+together, and rolling back means editing the pin.
 A go.releases target pins one Go release per minor version in pins.json, and its snapshot contains the
 archives of those releases. An advance pins the newest patch release of every minor version from Go 1.21
 on that go.dev lists.
@@ -19,8 +19,8 @@ A repository's declared signing keys are fetched once, by fingerprint, and the f
 rewritten afterwards. Whether a file is the declared key is the build's check, with the package
 system's own tools.
 
-The host orchestrator discovers refresh targets and takes each result from the driver's stdout,
-so refreshing and verifying run one command and only the host decides where an output belongs.
+The host orchestrator discovers the targets to lock and takes each result from the driver's stdout,
+so locking and checking run one command and only the host decides where an output belongs.
 Nested Buck runs daemon-less in the inherited isolation directory, one invocation per command.
 """
 
@@ -39,7 +39,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Self, cast
 
 from util import (
     atomic_write_text,
@@ -128,7 +128,7 @@ def _go_releases_path(target: str) -> Path:
 
 
 def _run(target: str, *arguments: str) -> str:
-    """Run a refresh target, returning what it wrote to stdout.
+    """Run a target that `tine lock` runs, returning what it wrote to stdout.
 
     Buck execs the target rather than piping it, and its own output is on stderr, so stdout is
     the driver's alone. That is the only channel out: the hermetic sandbox a driver runs in binds
@@ -185,9 +185,9 @@ def _pinned_repositories(catalog: str, label: str, prefix: str) -> list[Pin]:
 
 
 class _Checkout:
-    """The files a refresh writes, and what they held before, so a failed one puts them back.
+    """The files a lock or an update writes, and what they held before, so a failed one puts them back.
 
-    A refresh has to write as it goes: the advanced pin is what the snapshots are taken at, and a
+    A lock or an update has to write as it goes: the advanced pin is what the snapshots are taken at, and a
     snapshot has to be on disk before the box that reads it resolves. Left half done, the advanced
     pin beside the old snapshots builds neither the old catalog nor the new, so a failure restores
     every file to what the checkout held.
@@ -195,6 +195,14 @@ class _Checkout:
 
     def __init__(self) -> None:
         self._originals: dict[Path, str | None] = {}
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, kind: type[BaseException] | None, *_: object) -> None:
+        if kind is not None:
+            print("==> restoring the checkout", file=sys.stderr)
+            self.restore()
 
     def write(self, path: Path, content: str) -> None:
         if path not in self._originals:
@@ -233,8 +241,8 @@ def _served_architectures(repositories: list[str]) -> dict[str, tuple[str, ...]]
 def _write_pin(checkout: _Checkout, pin_file: Path, key: str, field: str, value: object) -> None:
     # A project that uses tine's catalog reads the pins.json of its tine checkout. The tine checkout is a
     # separate git repository, or the project's git repository ignores it. A commit of the project can't
-    # record a change to that pins.json. The project gets newer pins of tine's catalog by bumping its tine
-    # version.
+    # record a change to that pins.json. The project gets newer pins of tine's catalog with
+    # `tine update tine`.
     toplevel = ["git", "rev-parse", "--show-toplevel"]
     project = subprocess.run(toplevel, check=True, capture_output=True, encoding="utf-8").stdout
     owner = subprocess.run(
@@ -243,8 +251,9 @@ def _write_pin(checkout: _Checkout, pin_file: Path, key: str, field: str, value:
     ignored = subprocess.run(["git", "check-ignore", "--quiet", "--", str(pin_file)]).returncode == 0
     if owner != project or ignored:
         fail(
-            f"catalog: {pin_file} isn't part of the repository of {Path.cwd()}; bump tine for newer pins "
-            "of its catalog, or declare a catalog cell in tine.toml to pin the project's own targets"
+            f"catalog: {pin_file} isn't part of the repository of {Path.cwd()}; `tine update tine` "
+            "moves the pins of its catalog, or declare a catalog cell in tine.toml to pin the project's own "
+            "targets"
         )
     data = json.loads(pin_file.read_text(encoding="utf-8"))
     data.setdefault(key, {})[field] = value
@@ -252,11 +261,7 @@ def _write_pin(checkout: _Checkout, pin_file: Path, key: str, field: str, value:
 
 
 def _advance(
-    checkout: _Checkout,
-    repositories: list[Pin],
-    selected: set[str],
-    newest: Callable[[list[Pin]], str],
-    pin_file: Path,
+    checkout: _Checkout, repositories: list[Pin], newest: Callable[[list[Pin]], str], pin_file: Path
 ) -> int:
     """Advance each pin group once, so its repositories stay on one snapshot; how many moved."""
     groups: dict[str, list[Pin]] = {}
@@ -265,14 +270,8 @@ def _advance(
 
     advanced = 0
     for group, pins in sorted(groups.items()):
-        # Grouping is over the whole catalog, not the selection, because moving a group's pin moves
-        # every repository of the group. A group the caller is not about to re-snapshot in full
-        # therefore has to stay where it is.
         names = ", ".join(pin.name for pin in pins)
         current = pins[0].snapshot
-        if not {pin.target for pin in pins} <= selected:
-            print(f"==> leaving {names} on {current} (outside this refresh)", file=sys.stderr)
-            continue
         wanted = newest(pins)
         if wanted != current:
             print(f"==> advancing {names} to {wanted} (from {current})", file=sys.stderr)
@@ -401,28 +400,18 @@ def _newest_debian_snapshot(pins: list[Pin]) -> str:
     return max(with_retries("archive: timestamps", timestamps), pin.snapshot)
 
 
-def _advance_snapshots(checkout: _Checkout, catalog: str, selected: list[str], pin_file: Path) -> int:
-    """Advance the selected mirror-pinned repositories to the newest snapshot their mirror offers.
-
-    Advancing a pin without re-snapshotting the repository it belongs to would leave a base URL
-    from one day composing package locations from another, so this stays inside the selection the
-    caller is about to snapshot. Returns how many pins moved.
-    """
-    if not selected:
-        return 0
-    wanted = set(selected)
+def _advance_snapshots(checkout: _Checkout, catalog: str, pin_file: Path, keys: set[str]) -> int:
+    """Advance the pins `keys` of the mirror-pinned repositories of `catalog`, and return how many moved."""
     advanced = 0
     for label, prefix, newest in (
         (RPM_REMOTE_REPOSITORY_LABEL, "koji", _newest_koji_compose),
         (PACMAN_REMOTE_REPOSITORY_LABEL, "archlinux", _newest_archive_snapshot),
         (DEB_REMOTE_REPOSITORY_LABEL, "debian", _newest_debian_snapshot),
     ):
-        pinned = _pinned_repositories(catalog, label, prefix)
-        advanced += _advance(checkout, pinned, wanted, newest, pin_file)
+        pinned = [pin for pin in _pinned_repositories(catalog, label, prefix) if pin.group in keys]
+        advanced += _advance(checkout, pinned, newest, pin_file)
     if not advanced:
-        # Asked for and not done is worth a line: every selected pin is either newest already or
-        # shared with a repository outside the selection. The go.releases snapshot driver reports its
-        # own advances.
+        # The go.releases snapshot driver reports its own advances.
         print("==> no repository pin advanced", file=sys.stderr)
     return advanced
 
@@ -555,8 +544,8 @@ def _repositories_for_locks(locks: list[str]) -> list[str]:
     """Remote repository targets that the given lock targets resolve against."""
     # A lock resolves against the repository universe of its release and nothing else. Its other
     # dependencies, such as its resolver box or the lock of its parent, can depend on the repositories of
-    # another release. With --advance, snapshotting the repositories of the other release would move its
-    # pins without re-resolving its locks.
+    # another release. Snapshotting the repositories of the other release would rewrite the snapshot of a
+    # repository without a pin, and the locks of that release would not be re-resolved.
     releases = f"kind('^_os_release$', deps(set({' '.join(locks)}), 1))"
     universes = f"kind('^_repository_universe$', deps({releases}, 1))"
     query = f"attrfilter(labels, '{REMOTE_REPOSITORY_LABEL}', deps({universes}))"
@@ -566,10 +555,10 @@ def _repositories_for_locks(locks: list[str]) -> list[str]:
 def _plan(
     catalog: str, selected_boxes: list[str] | None, go: bool
 ) -> tuple[Path, list[str], list[str], list[str]]:
-    """Pick what to refresh.
+    """Pick what to lock.
 
-    Without a selection, everything is refreshed. Selecting boxes also scopes the snapshotted
-    repositories to those of the boxes' releases, so a partial refresh or verify never touches a
+    Without a selection, everything is locked. Selecting boxes also scopes the snapshotted
+    repositories to those of the boxes' releases, so a partial lock or check never touches a
     repository outside the selection. `go` selects every go.releases target, alone or beside the
     selected boxes.
     """
@@ -587,7 +576,7 @@ def _plan(
         go_releases = all_go_releases if go else []
     targets = all_resolves + snapshots + all_go_releases
     if not targets:
-        fail(f"catalog: no repository/box refresh targets found in {catalog}")
+        fail(f"catalog: no repositories or boxes to lock in {catalog}")
     return package_directory(DEFAULT_CATALOG), snapshots, resolves, go_releases
 
 
@@ -596,7 +585,7 @@ def _regenerate(
 ) -> Iterator[tuple[Path, str]]:
     """Fetch keys, snapshot repositories and resolve boxes, yielding each result and where it belongs.
 
-    Nothing is written here, so a verify regenerates through the same commands a refresh does and
+    Nothing is written here, so a check regenerates through the same commands a lock does and
     still leaves the checkout exactly as it found it.
     """
     yield from _signing_keys(catalog_dir, snapshots)
@@ -621,12 +610,12 @@ def _regenerate(
 
 
 def _commit(catalog_dir: Path) -> None:
-    """Commit the refreshed catalog, pins, keys and snapshots alike.
+    """Commit the moved pins and the locked catalog, keys and snapshots alike.
 
     Scoped to the catalog directory rather than the files just written, because a repository
     snapshotted for the first time is not tracked yet.
     """
-    if not commit_paths(catalog_dir, ["."], "catalog: Refresh pinned snapshots and box locks"):
+    if not commit_paths(catalog_dir, ["."], "catalog: Update the pins and lock the catalog"):
         print("==> the catalog is already up to date, nothing to commit", file=sys.stderr)
 
 
@@ -649,70 +638,93 @@ def _differences(committed: Path, regenerated: str, limit: int = 24) -> str:
     return "".join(shown)
 
 
-def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(prog="catalog")
-    p.add_argument(
-        "--box",
-        action="append",
-        help="only (re)resolve these boxes and snapshot the repositories of their releases; default: all",
-    )
-    p.add_argument(
-        "--go",
-        action="store_true",
-        help="only refresh the go.releases targets, besides the boxes that --box selects",
-    )
-    p.add_argument(
-        "--advance",
-        action="store_true",
-        help="first advance the selected repositories' pins to the newest snapshot their mirrors offer, "
-        "and the selected go.releases pins to the newest patch release of every minor version from "
-        "Go 1.21 on",
-    )
-    p.add_argument(
-        "--verify",
-        action="store_true",
-        help="assert the committed catalog matches what the pinned resolvers produce (CI)",
-    )
-    p.add_argument(
-        "--commit",
-        action="store_true",
-        help="commit the refreshed catalog",
-    )
-    args = p.parse_args(argv)
-    if args.commit and args.verify:
-        p.error("--verify leaves the checkout as it found it, so there is nothing to commit")
-    if args.advance and args.verify:
-        p.error("--verify checks the committed pins, so there is nothing to advance")
+def _update(pin_file: Path, keys: list[str], excepted: list[str], commit: bool) -> None:
+    """Advance the pins `keys`, or every pin, except `excepted`, then lock the catalog."""
+    pinned = json.loads(pin_file.read_text(encoding="utf-8"))
+    go_releases = {_pin_key(target) for target in _targets_with_label(CATALOG, GO_RELEASES_LABEL)}
+    # A catalog declares a go.releases target before an update pins its first versions. An update of every
+    # pin therefore also pins the go.releases targets that have no pin.
+    wanted = set(keys) if keys else set(pinned) | go_releases
+    if unknown := sorted((wanted | set(excepted)) - set(pinned) - go_releases):
+        fail(f"catalog: {pin_file} has no pin for {', '.join(unknown)}")
+    wanted -= set(excepted)
+    # The catalog can contain repositories without a pin, such as a repository with `repository_urls`. An
+    # update of every pin re-snapshots them even when --except leaves no pin to move.
+    if keys and not wanted:
+        print("==> --except leaves no pin to update", file=sys.stderr)
+        return
+    # Moving only Go release pins changes no repository and no box lock.
+    go = bool(wanted) and wanted <= go_releases
+    with _Checkout() as checkout:
+        catalog_dir, snapshots, resolves, go_targets = _plan(CATALOG, None, go)
+        if not go:
+            _advance_snapshots(checkout, CATALOG, pin_file, wanted)
+        _advance_go_releases(
+            checkout, [target for target in go_targets if _pin_key(target) in wanted], pin_file
+        )
+        # _plan() returns every repository of the catalog, so _regenerate() re-snapshots every repository
+        # of a moved pin.
+        for path, content in _regenerate(catalog_dir, snapshots, resolves, go_targets):
+            checkout.write(path, content)
+    if commit:
+        _commit(catalog_dir)
 
-    # Run nested commands from the project root so wrappers resolve consistently.
-    with contextlib.chdir(buck_output("root", "--kind", "project")) as _:
-        catalog_dir, snapshots, resolves, go_releases = _plan(CATALOG, args.box, args.go)
-        # Lazy: nothing is snapshotted until the loop below asks, after the pins have moved.
-        regenerated = _regenerate(catalog_dir, snapshots, resolves, go_releases)
-        if not args.verify:
-            checkout = _Checkout()
-            pin_file = catalog_dir / PINS
-            try:
-                if args.advance:
-                    _advance_snapshots(checkout, CATALOG, snapshots, pin_file)
-                    _advance_go_releases(checkout, go_releases, pin_file)
-                for path, content in regenerated:
-                    checkout.write(path, content)
-            except BaseException:
-                print("==> the refresh failed; restoring the checkout", file=sys.stderr)
-                checkout.restore()
-                raise
-            if args.commit:
-                _commit(catalog_dir)
-            return
 
-        print("==> verifying the committed catalog matches", file=sys.stderr)
-        stale = [report for path, content in regenerated if (report := _differences(path, content))]
+def _lock(boxes: list[str] | None, go: bool, check: bool) -> None:
+    """Write what the pins produce for the selected catalog targets, or compare it with the checkout."""
+    catalog_dir, snapshots, resolves, go_releases = _plan(CATALOG, boxes, go)
+    regenerated = _regenerate(catalog_dir, snapshots, resolves, go_releases)
+    if not check:
+        with _Checkout() as checkout:
+            for path, content in regenerated:
+                checkout.write(path, content)
+        return
 
+    print("==> checking the committed catalog", file=sys.stderr)
+    stale = [report for path, content in regenerated if (report := _differences(path, content))]
     if stale:
         for report in stale:
             print(report, end="", file=sys.stderr)
         fail("catalog: the committed catalog is not what the pinned resolvers produce")
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(prog="tine")
+    commands = p.add_subparsers(dest="command", required=True)
+    lock = commands.add_parser("lock", help="write the snapshots and box locks that the pins produce")
+    lock.add_argument(
+        "--box",
+        action="append",
+        help="only lock these boxes and snapshot the repositories of their releases; default: all",
+    )
+    lock.add_argument(
+        "--go",
+        action="store_true",
+        help="only lock the go.releases targets, besides the boxes that --box selects",
+    )
+    lock.add_argument(
+        "--check",
+        action="store_true",
+        help="assert the committed catalog matches what the pinned resolvers produce (CI)",
+    )
+    update = commands.add_parser(
+        "update", help="advance pins to the newest upstream snapshots and releases, then lock the catalog"
+    )
+    update.add_argument(
+        "pins", nargs="*", metavar="PIN", help=f"a key in the catalog's {PINS}; default: every pin"
+    )
+    update.add_argument(
+        "--except", action="append", default=[], dest="excepted", metavar="PIN", help="a pin to leave alone"
+    )
+    update.add_argument("--commit", action="store_true", help="commit the moved pins and the locked catalog")
+    args = p.parse_args(argv)
+
+    # Run nested commands from the project root so wrappers resolve consistently.
+    with contextlib.chdir(buck_output("root", "--kind", "project")) as _:
+        if args.command == "update":
+            _update(package_directory(DEFAULT_CATALOG) / PINS, args.pins, args.excepted, args.commit)
+        else:
+            _lock(args.box, args.go, args.check)
 
 
 if __name__ == "__main__":

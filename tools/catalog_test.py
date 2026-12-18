@@ -10,11 +10,13 @@ against the dev box's gpg, and a failed refresh's rollback against a scratch che
 """
 
 import base64
+import contextlib
+import io
 import json
 import subprocess
 import tempfile
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import cast
 from unittest import mock
@@ -85,7 +87,7 @@ class TestCheckout(unittest.TestCase):
 
 class Advance(unittest.TestCase):
     def advance(
-        self, pins: dict[str, str], repositories: list[catalog.Pin], selected: set[str], tracked: bool = True
+        self, pins: dict[str, str], repositories: list[catalog.Pin], tracked: bool = True
     ) -> dict[str, str]:
         """Run _advance() on a pins.json with the snapshots in `pins`, and return the snapshots it wrote.
 
@@ -100,46 +102,29 @@ class Advance(unittest.TestCase):
             pin_file = Path(scratch) / "pins.json"
             data = {key: {"snapshot": snapshot} for key, snapshot in pins.items()}
             pin_file.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
-            catalog._advance(catalog._Checkout(), repositories, selected, lambda _: "2026/12/17", pin_file)
+            catalog._advance(catalog._Checkout(), repositories, lambda _: "2026/12/17", pin_file)
             written = cast(dict[str, dict[str, str]], json.loads(pin_file.read_text()))
             return {key: pin["snapshot"] for key, pin in written.items()}
 
     def test_moves_each_group_by_its_key(self) -> None:
-        # _advance() must move the pin of every group whose repositories are all selected, keyed by the
-        # group in pins.json. Two groups on the same snapshot have one pin each, so only the group whose
-        # repositories are all selected moves.
+        # _advance() must move the pin of every group, keyed by the group in pins.json. Two repositories
+        # of one group share its pin, and a group that is on the newest snapshot keeps its pin.
         repositories = [
             pin("2026/12/12", name="a.rolling.core", group="a.rolling"),
             pin("2026/12/12", name="a.rolling.extra", group="a.rolling"),
-            pin("2026/12/12", name="b.rolling.core", group="b.rolling"),
-        ]
-        selected = {"catalog//:a.rolling.core.repository", "catalog//:a.rolling.extra.repository"}
-        pins = self.advance({"a.rolling": "2026/12/12", "b.rolling": "2026/12/12"}, repositories, selected)
-        self.assertEqual(pins, {"a.rolling": "2026/12/17", "b.rolling": "2026/12/12"})
-
-    def test_leaves_a_group_that_the_refresh_covers_only_in_part(self) -> None:
-        # A group with a repository outside the selection must keep its pin, because moving the pin moves
-        # every repository of the group, and the refresh would not re-snapshot the one outside it.
-        repositories = [
-            pin("2026/12/12", name="a.rolling.core", group="a.rolling"),
-            pin("2026/12/12", name="a.rolling.extra", group="a.rolling"),
+            pin("2026/12/17", name="b.rolling.core", group="b.rolling"),
         ]
         pins = self.advance(
-            {"a.rolling": "2026/12/12"}, repositories, {"catalog//:a.rolling.core.repository"}
+            {"a.rolling": "2026/12/12", "b.rolling": "2026/12/17", "c.rolling": "x"}, repositories
         )
-        self.assertEqual(pins, {"a.rolling": "2026/12/12"})
+        self.assertEqual(pins, {"a.rolling": "2026/12/17", "b.rolling": "2026/12/17", "c.rolling": "x"})
 
     def test_refuses_a_pins_json_that_the_repository_does_not_track(self) -> None:
         # A project that uses tine's catalog reads the pins.json of its tine checkout, which its repository
         # doesn't track. _advance() must fail rather than move a pin in that file.
         repositories = [pin("2026/12/12", name="a.rolling.core", group="a.rolling")]
         with self.assertRaises(SystemExit):
-            self.advance(
-                {"a.rolling": "2026/12/12"},
-                repositories,
-                {"catalog//:a.rolling.core.repository"},
-                tracked=False,
-            )
+            self.advance({"a.rolling": "2026/12/12"}, repositories, tracked=False)
 
 
 class TestArmor(unittest.TestCase):
@@ -385,6 +370,200 @@ class GoReleases(unittest.TestCase):
                     catalog._Checkout(), ["catalog//:go.releases"], pin_file
                 )
                 self.assertEqual(moved, 0)
+
+
+class Update(unittest.TestCase):
+    def test_refuses_a_key_that_pins_json_lacks(self) -> None:
+        # `tine update fedora.rawhid` must fail and name the key before it moves or locks anything. A BUCK
+        # file of the catalog that fails to load must keep Buck's error.
+        with tempfile.TemporaryDirectory() as scratch:
+            pin_file = Path(scratch) / "pins.json"
+            pin_file.write_text(
+                json.dumps({"fedora.rawhide": {"snapshot": "f46-$basearch-rawhide-20261212"}})
+            )
+            with (
+                mock.patch.object(catalog, "_targets_with_label", return_value=[]) as query,
+                mock.patch.object(catalog, "_plan") as plan,
+            ):
+                with self.assertRaisesRegex(SystemExit, "has no pin for fedora.rawhid"):
+                    catalog._update(pin_file, ["fedora.rawhid"], [], commit=False)
+                query.side_effect = subprocess.CalledProcessError(3, "buck2")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    catalog._update(pin_file, ["fedora.rawhide"], [], commit=False)
+            plan.assert_not_called()
+
+    def test_locks_only_the_go_releases_of_a_package_whose_go_pins_move(self) -> None:
+        # Moving only Go release pins changes no repository snapshot and no box lock. _update() must
+        # then plan only the go.releases targets of the package, and lock every target when a
+        # repository pin of the package is selected too.
+        pins = {
+            "fedora.rawhide": {"snapshot": "f46-$basearch-rawhide-20261212"},
+            "go.releases": {"versions": []},
+        }
+        with tempfile.TemporaryDirectory() as scratch:
+            pin_file = Path(scratch) / "pins.json"
+            pin_file.write_text(json.dumps(pins))
+            for keys, go in ((["go.releases"], True), ([], False)):
+                with (
+                    self.subTest(keys=keys),
+                    mock.patch.object(
+                        catalog, "_targets_with_label", return_value=["catalog//:go.releases"]
+                    ),
+                    mock.patch.object(catalog, "_pin_key", side_effect=catalog._name_of),
+                    mock.patch.object(catalog, "_plan", return_value=(Path(scratch), [], [], [])) as plan,
+                    mock.patch.object(catalog, "_regenerate", return_value=iter([])),
+                    mock.patch.object(catalog, "_advance_snapshots", return_value=0),
+                    mock.patch.object(catalog, "_advance_go_releases", return_value=0),
+                ):
+                    catalog._update(pin_file, keys, [], commit=False)
+                    plan.assert_called_once_with("catalog//:", None, go)
+
+    def test_pins_a_go_releases_target_without_a_pin(self) -> None:
+        # A catalog declares go.releases before pins.json has a pin for it. `tine update go.releases` and
+        # an update of every pin must both advance that target. Only the update of every pin also advances
+        # the snapshot pins.
+        pins = {"fedora.rawhide": {"snapshot": "f46-$basearch-rawhide-20261212"}}
+        with tempfile.TemporaryDirectory() as scratch:
+            pin_file = Path(scratch) / "pins.json"
+            pin_file.write_text(json.dumps(pins))
+            for keys, wanted in (
+                (["go.releases"], None),
+                ([], {"fedora.rawhide", "go.releases"}),
+            ):
+                plan = (Path(scratch), [], [], ["catalog//:go.releases"])
+                with (
+                    self.subTest(keys=keys),
+                    mock.patch.object(
+                        catalog, "_targets_with_label", return_value=["catalog//:go.releases"]
+                    ),
+                    mock.patch.object(catalog, "_pin_key", side_effect=catalog._name_of),
+                    mock.patch.object(catalog, "_plan", return_value=plan),
+                    mock.patch.object(catalog, "_regenerate", return_value=iter([])),
+                    mock.patch.object(catalog, "_advance_snapshots", return_value=0) as snapshots,
+                    mock.patch.object(catalog, "_advance_go_releases", return_value=1) as go,
+                ):
+                    catalog._update(pin_file, keys, [], commit=False)
+                    if wanted is None:
+                        snapshots.assert_not_called()
+                    else:
+                        self.assertEqual(snapshots.call_args.args[3], wanted)
+                    self.assertEqual(go.call_args.args[1], ["catalog//:go.releases"])
+
+    def test_an_update_of_every_pin_locks_the_root_package(self) -> None:
+        # The catalog can contain repositories without a pin. An update of every pin must lock the whole
+        # catalog, even when pins.json is empty, and commit it.
+        with tempfile.TemporaryDirectory() as scratch:
+            pin_file = Path(scratch) / "pins.json"
+            pin_file.write_text("{}")
+            with (
+                mock.patch.object(catalog, "_targets_with_label", return_value=[]),
+                mock.patch.object(catalog, "_plan", return_value=(Path(scratch), [], [], [])) as plan,
+                mock.patch.object(catalog, "_regenerate", return_value=iter([])),
+                mock.patch.object(catalog, "_advance_snapshots", return_value=0),
+                mock.patch.object(catalog, "_commit") as commit,
+            ):
+                catalog._update(pin_file, [], [], commit=True)
+            plan.assert_called_once_with("catalog//:", None, False)
+            commit.assert_called_once_with(Path(scratch))
+
+    def test_passes_the_pins_on(self) -> None:
+        # `tine update` runs the catalog tool with the pins and --except. Check that main() passes both to
+        # _update().
+        with (
+            mock.patch.object(catalog, "_update") as update,
+            mock.patch.object(catalog, "package_directory"),
+            mock.patch.object(catalog, "buck_output", return_value="."),
+        ):
+            catalog.main(["update", "fedora.rawhide", "--except", "arch.rolling"])
+        self.assertEqual(update.call_args.args[1:], (["fedora.rawhide"], ["arch.rolling"], False))
+
+    def test_leaves_the_excepted_pins_alone(self) -> None:
+        # `tine update other` passes the pins of the update groups with --except. _update() must advance
+        # every other pin, and fail on an excepted pin that pins.json lacks.
+        pins = {
+            "arch.rolling": {"snapshot": "2026/12/12"},
+            "fedora.rawhide": {"snapshot": "f46-$basearch-rawhide-20261212"},
+        }
+        with tempfile.TemporaryDirectory() as scratch:
+            pin_file = Path(scratch) / "pins.json"
+            pin_file.write_text(json.dumps(pins))
+            with (
+                mock.patch.object(catalog, "_targets_with_label", return_value=[]),
+                mock.patch.object(catalog, "_plan", return_value=(Path(scratch), [], [], [])),
+                mock.patch.object(catalog, "_regenerate", return_value=iter([])),
+                mock.patch.object(catalog, "_advance_snapshots", return_value=0) as snapshots,
+            ):
+                catalog._update(pin_file, [], ["fedora.rawhide"], commit=False)
+                self.assertEqual(snapshots.call_args.args[3], {"arch.rolling"})
+                with self.assertRaisesRegex(SystemExit, "has no pin for fedora.rawhid"):
+                    catalog._update(pin_file, [], ["fedora.rawhid"], commit=False)
+            # An update that excepts every pin it names locks and commits nothing.
+            with (
+                mock.patch.object(catalog, "_targets_with_label", return_value=[]),
+                mock.patch.object(catalog, "_commit") as commit,
+                mock.patch.object(catalog, "_plan") as plan,
+            ):
+                catalog._update(pin_file, ["arch.rolling"], ["arch.rolling"], commit=True)
+            commit.assert_not_called()
+            plan.assert_not_called()
+
+    def test_a_failed_update_restores_the_pins_and_the_snapshots(self) -> None:
+        # An update writes the moved pin and then the snapshots that it produces. When a later snapshot
+        # fails, _update() must put pins.json and every written snapshot back as they were.
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            pin_file, written = root / "pins.json", root / "snapshot.json"
+            pin_file.write_text('{"fedora.rawhide": {"snapshot": "old"}}')
+            written.write_text("old\n")
+
+            def regenerate(*_: object) -> Iterator[tuple[Path, str]]:
+                yield written, "new\n"
+                raise subprocess.CalledProcessError(1, "buck2")
+
+            def advance(checkout: catalog._Checkout, *_: object) -> int:
+                checkout.write(pin_file, '{"fedora.rawhide": {"snapshot": "new"}}')
+                return 1
+
+            with (
+                mock.patch.object(catalog, "_targets_with_label", return_value=[]),
+                mock.patch.object(catalog, "_plan", return_value=(root, [], [], [])),
+                mock.patch.object(catalog, "_regenerate", side_effect=regenerate),
+                mock.patch.object(catalog, "_advance_snapshots", side_effect=advance),
+                self.assertRaises(subprocess.CalledProcessError),
+            ):
+                catalog._update(pin_file, ["fedora.rawhide"], [], commit=False)
+            self.assertEqual(pin_file.read_text(), '{"fedora.rawhide": {"snapshot": "old"}}')
+            self.assertEqual(written.read_text(), "old\n")
+
+
+class Lock(unittest.TestCase):
+    def test_writes_what_the_pins_produce(self) -> None:
+        # `tine lock` must write every regenerated file.
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            with (
+                mock.patch.object(catalog, "_plan", return_value=(root, [], [], [])),
+                mock.patch.object(catalog, "_regenerate", return_value=iter([(root / "a.json", "a\n")])),
+            ):
+                catalog._lock(None, False, check=False)
+            self.assertEqual((root / "a.json").read_text(), "a\n")
+
+    def test_check_fails_on_a_stale_file_and_writes_nothing(self) -> None:
+        # `tine lock --check` must fail when a regenerated file differs from the committed one, name the
+        # file, and leave the checkout as it was.
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / "a.json").write_text("old\n")
+            stderr = io.StringIO()
+            with (
+                mock.patch.object(catalog, "_plan", return_value=(root, [], [], [])),
+                mock.patch.object(catalog, "_regenerate", return_value=iter([(root / "a.json", "new\n")])),
+                contextlib.redirect_stderr(stderr),
+                self.assertRaisesRegex(SystemExit, "not what the pinned resolvers produce"),
+            ):
+                catalog._lock(None, False, check=True)
+            self.assertIn(str(root / "a.json"), stderr.getvalue())
+            self.assertEqual((root / "a.json").read_text(), "old\n")
 
 
 if __name__ == "__main__":

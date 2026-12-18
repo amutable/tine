@@ -228,7 +228,7 @@ group check             -- "${buck[@]}" run tine//tools:check -- --release "$rel
 if [ "$(uname -m)" = x86_64 ]; then
     go=()
     if [ -z "${TINE_TEST_DISTRO:-}" ]; then go=(--go); fi
-    group verify-catalog -- "${buck[@]}" run tine//tools:verify-catalog -- --box "$release.box" "${go[@]}"
+    group lock-check -- bin/tine lock --check --box "$release.box" "${go[@]}"
 fi
 # Everything the cell declares for the release, rather than the handful of targets someone remembered to
 # name here: every example image, the boxes, and the source-build demos.

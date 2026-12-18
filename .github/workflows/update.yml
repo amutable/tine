@@ -1,27 +1,30 @@
-# `tine github configure` copies this file into a project, and `tine bump` updates the copy when it moves
+# `tine github configure` copies this file into a project, and `tine update` updates the copy when it moves
 # the tine pin. The copy starts with an @generated line. A project that changes its copy deletes that line,
 # and tine then leaves the copy alone.
-name: refresh catalog
+name: update
 
 on:
   schedule:
-    # The refresh runs early on Sunday as well, at another time than the bump.
-    - cron: '47 1 * * 0'
+    # The update runs early on Sunday, so that its pull requests are open when the work week starts. It
+    # opens one pull request for each group of [update.groups] in tine.toml, and one for the pins that no
+    # group lists. In a project with its own catalog, the pins include the catalog pins.
+    - cron: '17 4 * * 0'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: refresh-catalog
+  group: update
 
 jobs:
-  refresh-catalog:
+  update:
     # A fork has no DEPLOY_KEY secret, so the job only runs in the repository of the deploy key.
     if: github.repository == 'amutable/tine'
     runs-on: ubuntu-latest
-    # The refresh re-snapshots every repository and re-resolves every box.
-    timeout-minutes: 20
+    # Moving the catalog pins re-snapshots every repository and re-resolves every box. The groups run one
+    # after another in this job. Each group that moves catalog pins locks its catalog packages again.
+    timeout-minutes: 60
     # `tine github configure` puts the DEPLOY_KEY secret into this environment.
     environment: self
     # The permissions of a job replace the permissions of the workflow. The job therefore lists every
@@ -29,8 +32,8 @@ jobs:
     permissions:
       actions: read # pull_request.py waits for the first CI run of the pull request
       contents: read # pull_request.py pushes with the deploy key, so this token only needs to read
-      issues: write # pull_request.py creates its label, and opens an issue when the command fails
-      pull-requests: write # pull_request.py opens the pull request
+      issues: write # pull_request.py creates its labels, and opens an issue when a command fails
+      pull-requests: write # pull_request.py opens the pull requests
     steps:
       - name: Clone repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,10 +48,7 @@ jobs:
       - name: GH runner setup
         uses: ./.github/actions/gh-runner-setup # zizmor: ignore[self-repository] in a project, bin/tine clones it above
 
-      - name: Refresh the catalog
+      - name: Move the pins
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          bin/tine github pull-request --name refresh-catalog \
-              --label-description 'automatic catalog refreshes' \
-              --command 'bin/tine buck run tine//tools:refresh-catalog -- --advance --commit'
+        run: bin/tine github update
