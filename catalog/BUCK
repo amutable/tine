@@ -34,8 +34,9 @@ fedora.release(
     version = "rawhide",
     architectures = _FEDORA_ARCHITECTURES,
     rpmrepo_mirror = "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46",
-    # should be at most two; drop the previous version after the regular mass rebuild is done
-    signing_keys = fedora.signing_keys("46", "45"),
+    # Rawhide's key and the next one, like in fedora-repos-rawhide: about a week before branching,
+    # Fedora re-signs all of rawhide with the next key. Move after each branching.
+    signing_keys = fedora.signing_keys("46", "47"),
     visibility = ["PUBLIC"],
 )
 
