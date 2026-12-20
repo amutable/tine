@@ -2,26 +2,26 @@
   "metadata": {
     "files": [
       {
-        "out": "repodata/4319597f933b5d91f3ee97c3d3acbc469ae46cc4030ff7848335c99fffcdb9e6-primary.xml.zst",
-        "sha256": "4319597f933b5d91f3ee97c3d3acbc469ae46cc4030ff7848335c99fffcdb9e6",
-        "size": 15241178,
-        "url": "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46/f46-aarch64-rawhide-20261212/repodata/4319597f933b5d91f3ee97c3d3acbc469ae46cc4030ff7848335c99fffcdb9e6-primary.xml.zst"
+        "out": "repodata/86e6ef34119d9c1931c9f21192d38d7fb69666bd2a394bd2fcb88698f440f25d-primary.xml.zst",
+        "sha256": "86e6ef34119d9c1931c9f21192d38d7fb69666bd2a394bd2fcb88698f440f25d",
+        "size": 15279734,
+        "url": "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46/f46-aarch64-rawhide-20261220/repodata/86e6ef34119d9c1931c9f21192d38d7fb69666bd2a394bd2fcb88698f440f25d-primary.xml.zst"
       },
       {
-        "out": "repodata/2f4e2c4afab33dfbd3795d38d1e6cfeb12fe014a1f81f84cd272439bf22b0fd1-filelists.xml.zst",
-        "sha256": "2f4e2c4afab33dfbd3795d38d1e6cfeb12fe014a1f81f84cd272439bf22b0fd1",
-        "size": 45132103,
-        "url": "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46/f46-aarch64-rawhide-20261212/repodata/2f4e2c4afab33dfbd3795d38d1e6cfeb12fe014a1f81f84cd272439bf22b0fd1-filelists.xml.zst"
+        "out": "repodata/0cc9f093b02b35c445945849ddb238574d70667f2487843adca5b50eeddd753c-filelists.xml.zst",
+        "sha256": "0cc9f093b02b35c445945849ddb238574d70667f2487843adca5b50eeddd753c",
+        "size": 45368086,
+        "url": "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46/f46-aarch64-rawhide-20261220/repodata/0cc9f093b02b35c445945849ddb238574d70667f2487843adca5b50eeddd753c-filelists.xml.zst"
       },
       {
-        "out": "repodata/54bd20befccf659db1d616c7ff91e1d6bc4553c29f06e8020328993778aa41c4-comps-Everything.aarch64.xml.zst",
-        "sha256": "54bd20befccf659db1d616c7ff91e1d6bc4553c29f06e8020328993778aa41c4",
-        "size": 290883,
-        "url": "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46/f46-aarch64-rawhide-20261212/repodata/54bd20befccf659db1d616c7ff91e1d6bc4553c29f06e8020328993778aa41c4-comps-Everything.aarch64.xml.zst"
+        "out": "repodata/b856503ef5bfcda39048b776af05131917609af053d96de6f6af5a6ed47fb2cb-comps-Everything.aarch64.xml.zst",
+        "sha256": "b856503ef5bfcda39048b776af05131917609af053d96de6f6af5a6ed47fb2cb",
+        "size": 290782,
+        "url": "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46/f46-aarch64-rawhide-20261220/repodata/b856503ef5bfcda39048b776af05131917609af053d96de6f6af5a6ed47fb2cb-comps-Everything.aarch64.xml.zst"
       }
     ],
     "inline": {
-      "repodata/repomd.xml": "<?xml version='1.0' encoding='utf-8'?>\n<repomd xmlns=\"http://linux.duke.edu/metadata/repo\">\n  <revision>1796967612</revision>\n  <data type=\"primary\">\n    <checksum type=\"sha256\">4319597f933b5d91f3ee97c3d3acbc469ae46cc4030ff7848335c99fffcdb9e6</checksum>\n    <open-checksum type=\"sha256\">4fe3e06f839dcdf47ce20f14611f6c22263a039096105bf81a3b30d8727c4b00</open-checksum>\n    <location href=\"repodata/4319597f933b5d91f3ee97c3d3acbc469ae46cc4030ff7848335c99fffcdb9e6-primary.xml.zst\" />\n    <timestamp>1796967595</timestamp>\n    <size>15241178</size>\n    <open-size>182621952</open-size>\n  </data>\n  <data type=\"filelists\">\n    <checksum type=\"sha256\">2f4e2c4afab33dfbd3795d38d1e6cfeb12fe014a1f81f84cd272439bf22b0fd1</checksum>\n    <open-checksum type=\"sha256\">79683cc81c2a6c1c23e3bf7f3202e7ecb8a8d9aa5b33c80ce032193d4eef52f4</open-checksum>\n    <location href=\"repodata/2f4e2c4afab33dfbd3795d38d1e6cfeb12fe014a1f81f84cd272439bf22b0fd1-filelists.xml.zst\" />\n    <timestamp>1796967595</timestamp>\n    <size>45132103</size>\n    <open-size>787128986</open-size>\n  </data>\n  <data type=\"group\">\n    <checksum type=\"sha256\">54bd20befccf659db1d616c7ff91e1d6bc4553c29f06e8020328993778aa41c4</checksum>\n    <location href=\"repodata/54bd20befccf659db1d616c7ff91e1d6bc4553c29f06e8020328993778aa41c4-comps-Everything.aarch64.xml.zst\" />\n    <timestamp>1796967418</timestamp>\n    <size>290883</size>\n  </data>\n  </repomd>"
+      "repodata/repomd.xml": "<?xml version='1.0' encoding='utf-8'?>\n<repomd xmlns=\"http://linux.duke.edu/metadata/repo\">\n  <revision>1797658852</revision>\n  <data type=\"primary\">\n    <checksum type=\"sha256\">86e6ef34119d9c1931c9f21192d38d7fb69666bd2a394bd2fcb88698f440f25d</checksum>\n    <open-checksum type=\"sha256\">11b9e8b7bb305421439a3c5c5aff27dff198960fbf82343fb08dad294a78b008</open-checksum>\n    <location href=\"repodata/86e6ef34119d9c1931c9f21192d38d7fb69666bd2a394bd2fcb88698f440f25d-primary.xml.zst\" />\n    <timestamp>1797658836</timestamp>\n    <size>15279734</size>\n    <open-size>183145817</open-size>\n  </data>\n  <data type=\"filelists\">\n    <checksum type=\"sha256\">0cc9f093b02b35c445945849ddb238574d70667f2487843adca5b50eeddd753c</checksum>\n    <open-checksum type=\"sha256\">262ed5cb716c3d761f186a32c06d00a15d2810659d8a57933eb29f7f209f6f6d</open-checksum>\n    <location href=\"repodata/0cc9f093b02b35c445945849ddb238574d70667f2487843adca5b50eeddd753c-filelists.xml.zst\" />\n    <timestamp>1797658836</timestamp>\n    <size>45368086</size>\n    <open-size>792176388</open-size>\n  </data>\n  <data type=\"group\">\n    <checksum type=\"sha256\">b856503ef5bfcda39048b776af05131917609af053d96de6f6af5a6ed47fb2cb</checksum>\n    <location href=\"repodata/b856503ef5bfcda39048b776af05131917609af053d96de6f6af5a6ed47fb2cb-comps-Everything.aarch64.xml.zst\" />\n    <timestamp>1797658639</timestamp>\n    <size>290782</size>\n  </data>\n  </repomd>"
     }
   }
 }
