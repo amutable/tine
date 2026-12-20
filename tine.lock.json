@@ -1,108 +1,108 @@
 {
   "buck2": {
     "repository": "daandemeyer/buck2",
-    "release": "2026-12-09-13.19.12",
+    "release": "2026-12-18",
     "platforms": {
       "Linux-aarch64": {
         "artifact": "buck2-aarch64-unknown-linux-musl.zst",
-        "sha256": "262e738152c519748ad14249e68a9fe6a7c078df6a720965250bc7eab11a8d36",
-        "size": 27774383
+        "sha256": "84619d194c6f89a6ce217e532af64ea8b2c312bd40719c9cf0ad892f0c291bd1",
+        "size": 28281786
       },
       "Linux-riscv64": {
         "artifact": "buck2-riscv64gc-unknown-linux-gnu.zst",
-        "sha256": "1f957305070c3cff1ed17454228b27ff62fd7933153596048798d354d2d76a0f",
-        "size": 36722526
+        "sha256": "309faa683a55a8381fed086d007dd7b4131308b3a57b4602e22ee638b4b43f41",
+        "size": 37143913
       },
       "Linux-x86_64": {
         "artifact": "buck2-x86_64-unknown-linux-musl.zst",
-        "sha256": "677091714101ce68048f3f9ed43f6214fd2df221576f9b43c4a4ab5dd8990b7b",
-        "size": 28933368
+        "sha256": "fb6eca12e4e371482249ad791d6bd27a7e0bd27bf91cd036d44fdf302c0441b2",
+        "size": 29491734
       }
     }
   },
   "starlark-fmt": {
     "repository": "daandemeyer/buck2",
-    "release": "2026-12-09-13.19.12",
+    "release": "2026-12-18",
     "platforms": {
       "arm64": {
         "artifact": "starlark_fmt-aarch64-unknown-linux-musl.zst",
-        "sha256": "270aff44d24facf627fe788c3c836c42bd4693f2febf3b53b95564290ddada71",
-        "size": 2099770
+        "sha256": "0157809289f53c3bcc4d682550766c0cf4453ccbf4a55c9e7cd5e20719707729",
+        "size": 2108950
       },
       "x86_64": {
         "artifact": "starlark_fmt-x86_64-unknown-linux-musl.zst",
-        "sha256": "1197110c4a34410c683c14644ba67c3b892125fab352176d88bfe8d96af54e2b",
-        "size": 2215637
+        "sha256": "46bcbec9acb6a2a03dfffe166d21a9e3ffa179770860cdba9a7332775a0cf6f2",
+        "size": 2230814
       }
     }
   },
   "python3": {
     "repository": "astral-sh/python-build-standalone",
-    "release": "20261211",
+    "release": "20261215",
     "platforms": {
       "arm64": {
-        "artifact": "cpython-3.14.11+20261211-aarch64-unknown-linux-gnu-install_only.tar.gz",
-        "sha256": "5416bb5c6e1cb853ef869b20773c46a42ae5b89c32b3d5290b2b897d908311b1",
-        "size": 53141834,
+        "artifact": "cpython-3.14.11+20261215-aarch64-unknown-linux-gnu-install_only.tar.gz",
+        "sha256": "5426f31ae33f3ace9fed4fea4a381ba8d2592792778933de9e44ca20e2a1805c",
+        "size": 53047687,
         "strip_prefix": "python"
       },
       "x86_64": {
-        "artifact": "cpython-3.14.11+20261211-x86_64-unknown-linux-gnu-install_only.tar.gz",
-        "sha256": "f6950575f0de7fd0ef59a93842fbaa104d1261b72c5264e03ca36bd5ffb08b09",
-        "size": 68343532,
+        "artifact": "cpython-3.14.11+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz",
+        "sha256": "a4077fcbc4043af06bde0e6739bacc660dcbacb52d39d0f69287031f6113d018",
+        "size": 68364258,
         "strip_prefix": "python"
       }
     }
   },
   "ruff": {
     "repository": "astral-sh/ruff",
-    "release": "0.17.7",
+    "release": "0.17.8",
     "platforms": {
       "arm64": {
         "artifact": "ruff-aarch64-unknown-linux-musl.tar.gz",
-        "sha256": "884bfa9e9b31a667ae92354a9ed8726db026202dd7e4acc8796c705c288793e9",
-        "size": 9681017,
+        "sha256": "4c2f3c40d424e66fb888fad9b4fdae1f08459f45ddd09bb5b517cbdeac41e2aa",
+        "size": 9661261,
         "strip_prefix": "ruff-aarch64-unknown-linux-musl"
       },
       "x86_64": {
         "artifact": "ruff-x86_64-unknown-linux-musl.tar.gz",
-        "sha256": "f1be1196d663ca7cb4809fdb9fa1739987e6b4bde5a34b3b699d489199cdc212",
-        "size": 10486462,
+        "sha256": "fdd7fac9ac7658db5c045c6683438e08e3f524f9bad68ed7e898b96e3915b96e",
+        "size": 10459518,
         "strip_prefix": "ruff-x86_64-unknown-linux-musl"
       }
     }
   },
   "ty": {
     "repository": "astral-sh/ty",
-    "release": "1.4.0",
+    "release": "1.5.0",
     "platforms": {
       "arm64": {
         "artifact": "ty-aarch64-unknown-linux-musl.tar.gz",
-        "sha256": "ed89cfcc99dad10d147f4c5213232ceff1a8a4add2186dbde65ff560a16f27ac",
-        "size": 14894903,
+        "sha256": "d346323aa67b1d38c0f4479ba7d649058e3affa90287ea03a42788a93dc2e431",
+        "size": 14515889,
         "strip_prefix": "ty-aarch64-unknown-linux-musl"
       },
       "x86_64": {
         "artifact": "ty-x86_64-unknown-linux-musl.tar.gz",
-        "sha256": "80ec879076c2c97f33c19f22600ea3a60bc9bf631703beb4d17bfbb8fea7cb01",
-        "size": 16119895,
+        "sha256": "5e399a0d6299b2781657aa3fe1602d3ec18d47a39a262dd31f00be56be0a0023",
+        "size": 15711876,
         "strip_prefix": "ty-x86_64-unknown-linux-musl"
       }
     }
   },
   "syft": {
     "repository": "anchore/syft",
-    "release": "v1.57.2",
+    "release": "v1.58.0",
     "platforms": {
       "arm64": {
-        "artifact": "syft_1.57.2_linux_arm64.tar.gz",
-        "sha256": "8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6",
-        "size": 28701732
+        "artifact": "syft_1.58.0_linux_arm64.tar.gz",
+        "sha256": "3d9c44f7ce58599d3bd81461dfec1db79d0df5590485376831b079896448b1e2",
+        "size": 28895079
       },
       "x86_64": {
-        "artifact": "syft_1.57.2_linux_amd64.tar.gz",
-        "sha256": "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b",
-        "size": 31486443
+        "artifact": "syft_1.58.0_linux_amd64.tar.gz",
+        "sha256": "8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8",
+        "size": 31785991
       }
     }
   },
@@ -126,17 +126,17 @@
   },
   "seaweedfs": {
     "repository": "seaweedfs/seaweedfs",
-    "release": "4.57",
+    "release": "4.58",
     "platforms": {
       "arm64": {
         "artifact": "linux_arm64.tar.gz",
-        "sha256": "3e6782a90b68980b074bff6c335fbd900c29ef0c511331a65f3579170daf04a8",
-        "size": 46910593
+        "sha256": "b9fc4cc129c76422b05bb78e3604c5e1df6c8ef3611f3a32e9d1f53762f94a1f",
+        "size": 47846736
       },
       "x86_64": {
         "artifact": "linux_amd64.tar.gz",
-        "sha256": "e20d33496bb982551add00186127794731c61933f49d50e3c37ffbc80853cee9",
-        "size": 53258500
+        "sha256": "3cb3b788cd8fee3405599af32ac06a47f19d9087b4beed57239befe765f2b7d7",
+        "size": 54313279
       }
     }
   },
@@ -164,19 +164,19 @@
   },
   "gh": {
     "repository": "cli/cli",
-    "release": "v2.107.0",
+    "release": "v2.108.0",
     "platforms": {
       "arm64": {
-        "artifact": "gh_2.107.0_linux_arm64.tar.gz",
-        "sha256": "2aa49071b5cc4665ae6f3af7d513f874fa9a648daf0aa4107f0630444ffbca1f",
-        "size": 13842874,
-        "strip_prefix": "gh_2.107.0_linux_arm64"
+        "artifact": "gh_2.108.0_linux_arm64.tar.gz",
+        "sha256": "46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02",
+        "size": 13866349,
+        "strip_prefix": "gh_2.108.0_linux_arm64"
       },
       "x86_64": {
-        "artifact": "gh_2.107.0_linux_amd64.tar.gz",
-        "sha256": "3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270",
-        "size": 15217140,
-        "strip_prefix": "gh_2.107.0_linux_amd64"
+        "artifact": "gh_2.108.0_linux_amd64.tar.gz",
+        "sha256": "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e",
+        "size": 15257291,
+        "strip_prefix": "gh_2.108.0_linux_amd64"
       }
     }
   },
