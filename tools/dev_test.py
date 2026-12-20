@@ -151,7 +151,8 @@ class TyPackages(unittest.TestCase):
                 return str(self.listing)
             case ("root", "--kind", "project"):
                 return str(self.root)
-        self.fail(f"unexpected Buck command: {command} {arguments}")
+            case _:
+                self.fail(f"unexpected Buck command: {command} {arguments}")
 
     def launch(self, package: str) -> tuple[list[str], dict[str, str]]:
         args = argparse.Namespace(
