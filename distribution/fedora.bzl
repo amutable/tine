@@ -8,9 +8,9 @@ load("//box:defs.bzl", "box")
 load("//distribution:defs.bzl", "distribution")
 load("//package:buildroot.bzl", "buildroot")
 load("//package:manager.bzl", "package_manager")
-load("//package:pins.bzl", "has_pin", "pin_key")
+load("//package:pins.bzl", "has_pin", "pin_key", "pinned_snapshot")
 load("//package:release.bzl", "os_release")
-load("//package:repository.bzl", "repository_universe")
+load("//package:repository.bzl", "BASEARCH", "RepositoryPin", "repository_universe")
 load("//package_system/rpm:rules.bzl", "PACKAGE_SYSTEM", "rpm_remote_repository")
 load("//platform:architecture.bzl", "architecture")
 
@@ -92,6 +92,24 @@ def _check_name(name: str, family: str, version: str) -> None:
     if name != expected:
         fail("{} release name must be {!r}".format(family, expected))
 
+def _koji_pin(group: str, koji_compose: str) -> RepositoryPin:
+    """Pin the Everything repository of the compose in `koji_compose` that pins.json names under `group`.
+
+    The compose ID must be `<series>-<YYYYMMDD>[.<type>].<respin>`. Keep that in sync with
+    `_KOJI_COMPOSE_ID` in tools/catalog.py, which advances it.
+    """
+    compose = pinned_snapshot(group)
+    series, _, stamp = compose.rpartition("-")
+    date, _, rest = stamp.partition(".")
+    respin = rest.rpartition(".")[2]
+    if not series or len(date) != 8 or not date.isdigit() or not respin.isdigit():
+        fail("catalog//:pins.json pins {} to {!r}, which is not a koji compose ID".format(group, compose))
+    return RepositoryPin(
+        baseurl = "{}/{}/compose/Everything/{}/os/".format(koji_compose.rstrip("/"), compose, BASEARCH),
+        group = group,
+        metadata = {"koji.mirror": koji_compose, "koji.snapshot": compose},
+    )
+
 def _release(
     name: str,
     version: str,
@@ -99,6 +117,7 @@ def _release(
     signing_keys: dict[str, str],
     baseurl: str | None = None,
     rpmrepo_mirror: str | None = None,
+    koji_compose: str | None = None,
     package_set_overrides: dict[str, list[str]] = {},
     additional_repositories: list[str] = [],
     repository_priorities: dict[str, int] = {},
@@ -108,12 +127,14 @@ def _release(
     """Declare the conventional Fedora release target bundle.
 
     `signing_keys` is stated rather than derived from `version`, as some releases (in particular rawhide)
-    have multiple active trusted keys.
+    have multiple active trusted keys. `koji_compose` pins the release to the Everything repository of
+    a dated compose in that koji directory, such as https://kojipkgs.fedoraproject.org/compose/rawhide.
     """
     _check_name(name, "fedora", version)
-    if rpmrepo_mirror == None and has_pin(pin_key(name)):
-        fail("fedora.release: catalog//:pins.json pins {}, but it takes no rpmrepo_mirror".format(name))
-    if rpmrepo_mirror == None and baseurl == None:
+    pinned = rpmrepo_mirror != None or koji_compose != None
+    if not pinned and has_pin(pin_key(name)):
+        fail("fedora.release: catalog//:pins.json pins {}, but it takes neither rpmrepo_mirror nor koji_compose".format(name))
+    if not pinned and baseurl == None:
         if version == "rawhide":
             baseurl = "https://dl.fedoraproject.org/pub/fedora/linux/development/rawhide/Everything/$basearch/os/"
         else:
@@ -125,6 +146,7 @@ def _release(
         baseurl = baseurl,
         rpmrepo_mirror = rpmrepo_mirror,
         pin_group = name,
+        pin = _koji_pin(pin_key(name), koji_compose) if koji_compose != None else None,
         signing_keys = signing_keys,
     )
     repository_universe(

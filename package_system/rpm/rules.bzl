@@ -22,15 +22,18 @@ def rpm_remote_repository(
     baseurl: str | None = None,
     rpmrepo_mirror: str | None = None,
     pin_group: str | None = None,
+    pin: RepositoryPin | None = None,
     **kwargs,
 ) -> None:
-    """Declare an RPM repository, optionally pinned to an rpmrepo compose snapshot.
+    """Declare an RPM repository, optionally pinned to an rpmrepo compose snapshot or by `pin`.
 
     A repository with `rpmrepo_mirror` reads its snapshot from the catalog's pins.json under the key that
-    `pin_key()` makes of `pin_group`, by default its name without `.repository`.
+    `pin_key()` makes of `pin_group`, by default its name without `.repository`. A distribution with its
+    own snapshot scheme, such as fedora.release()'s koji composes, passes the `pin` it makes instead.
     """
-    pin = None
     if rpmrepo_mirror != None:
+        if pin != None:
+            fail("rpm_remote_repository takes rpmrepo_mirror or pin, not both: {}".format(name))
         group = pin_key(pin_group or name.removesuffix(".repository"))
         snapshot = pinned_snapshot(group)
         pin = RepositoryPin(

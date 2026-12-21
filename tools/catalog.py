@@ -4,9 +4,10 @@
 """Refresh pure catalog snapshots, then resolve box transactions against those pins.
 
 With `--advance`, repositories pinned to a mirror that publishes snapshots first advance their pin in
-the catalog's pins.json to the newest snapshot: an rpmrepo gateway enumerates them, the Arch Linux
-Archive publishes a tree per day and records when it last finished one, and the Debian archive lists
-every timestamp it holds. Repositories of one pin group advance together, and rolling back means
+the catalog's pins.json to the newest snapshot: an rpmrepo gateway enumerates them, a koji compose
+directory lists its composes and says which have finished, the Arch Linux Archive publishes a tree
+per day and records when it last finished one, and the Debian archive lists every timestamp it
+holds. Repositories of one pin group advance together, and rolling back means
 editing the pin.
 A go.releases target pins one Go release per minor version in pins.json, and its snapshot contains the
 archives of those releases. An advance pins the newest patch release of every minor version from Go 1.21
@@ -31,8 +32,10 @@ import difflib
 import functools
 import itertools
 import json
+import re
 import subprocess
 import sys
+import urllib.error
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -357,6 +360,75 @@ def _newest_snapshot(repository: str, mirror: str, series: str) -> str:
     return max(matches)
 
 
+# `<series>-<YYYYMMDD>[.<type>].<respin>`, as productmd names a compose, e.g. Fedora-Rawhide-20261220.n.0.
+# Keep in sync with `_koji_pin` in distribution/fedora.bzl, which checks a pin.
+_KOJI_COMPOSE_ID = re.compile(r"(?P<series>.+)-(?P<date>\d{8})(?P<type>\.[a-z]+)?\.(?P<respin>\d+)")
+
+# A compose's STATUS once pungi has finished it. Its repositories are complete then, even when some
+# image failed (FINISHED_INCOMPLETE, the norm for a rawhide nightly); a DOOMED or TERMINATED one stopped
+# halfway.
+_KOJI_FINISHED = {"FINISHED", "FINISHED_INCOMPLETE"}
+
+
+def _koji_compose(compose: str) -> tuple[tuple[str, str | None], tuple[str, int]] | None:
+    """A compose ID's series and type, which an advance keeps, and its place in them, or None."""
+    match = _KOJI_COMPOSE_ID.fullmatch(compose)
+    if match is None:
+        return None
+    series, kind, date, respin = cast(
+        tuple[str, str | None, str, str], match.group("series", "type", "date", "respin")
+    )
+    return (series, kind), (date, int(respin))
+
+
+def _read_koji(what: str, url: str) -> str | None:
+    """A text file or directory index on koji, or None if it does not exist."""
+
+    def read() -> str | None:
+        try:
+            with urlopen(url, agent="tine-catalog") as response:
+                return response.read().decode()
+        # A compose lists before it writes its STATUS.
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+            return None
+
+    return with_retries(what, read)
+
+
+def _newest_koji_compose(pins: list[Pin]) -> str:
+    """The newest finished compose of the pinned compose's series and type.
+
+    The pin's mirror is a koji directory of composes, whose index lists what koji still keeps: about
+    two weeks of nightlies. A compose shows up there when it starts, and pungi rewrites some of its
+    files until its STATUS says it finished. Every repository in a group shares the pin, so the
+    first one's directory answers for all of them.
+    """
+    pin = pins[0]
+    current = _koji_compose(pin.snapshot)
+    if current is None:
+        fail(f"{pin.name}: {pin.snapshot!r} is not a koji compose ID")
+    kind, place = current
+    directory = pin.mirror.rstrip("/") + "/"
+    index = _read_koji(f"{pin.name}: list composes", directory)
+    if index is None:
+        fail(f"{pin.name}: koji has no compose directory {directory}")
+    newer = []
+    for compose in cast(list[str], re.findall(r'href="([^"/]+)/"', index)):
+        listed = _koji_compose(compose)
+        if listed is not None and listed[0] == kind and listed[1] > place:
+            newer.append((listed[1], compose))
+    for _, compose in sorted(newer, reverse=True):
+        status = _read_koji(f"{pin.name}: {compose} status", f"{directory}{compose}/STATUS")
+        status = status.strip() if status is not None else "no STATUS"
+        if status in _KOJI_FINISHED:
+            return compose
+        print(f"==> {pin.name}: skipping {compose} ({status})", file=sys.stderr)
+    # An advance never moves a pin backwards.
+    return pin.snapshot
+
+
 def _newest_archive_snapshot(pins: list[Pin]) -> str:
     """The newest day the archive has finished publishing.
 
@@ -421,6 +493,7 @@ def _advance_snapshots(checkout: _Checkout, catalog: str, selected: list[str], p
     advanced = 0
     for label, prefix, newest in (
         (RPM_REMOTE_REPOSITORY_LABEL, "rpmrepo", _newest_rpmrepo_snapshot),
+        (RPM_REMOTE_REPOSITORY_LABEL, "koji", _newest_koji_compose),
         (PACMAN_REMOTE_REPOSITORY_LABEL, "archlinux", _newest_archive_snapshot),
         (DEB_REMOTE_REPOSITORY_LABEL, "debian", _newest_debian_snapshot),
     ):

@@ -296,6 +296,74 @@ class NewestRpmrepoSnapshot(unittest.TestCase):
         self.assertIn("one pin cannot advance to several snapshots", str(raised.exception))
 
 
+KOJI = "https://koji.test/compose/rawhide"
+
+
+def koji_index(*composes: str) -> str:
+    """A koji compose directory's index, as Apache lists it."""
+    return "".join(f'<a href="{compose}/">{compose}/</a>\n' for compose in composes)
+
+
+class NewestKojiCompose(unittest.TestCase):
+    def advance(self, pinned: str, files: dict[str, str]) -> str:
+        """Advance a pin on `pinned` against koji serving `files`, by path below the compose directory."""
+        compose_pin = catalog.Pin(
+            target="catalog//:test.rolling.repository",
+            mirror=KOJI,
+            group="test.rolling",
+            snapshot=pinned,
+            architectures=("x86_64",),
+        )
+        with mock.patch.object(
+            catalog, "_read_koji", side_effect=lambda what, url: files.get(url.removeprefix(KOJI + "/"))
+        ):
+            return catalog._newest_koji_compose([compose_pin])
+
+    def test_moves_to_the_newest_finished_compose_of_its_series_and_type(self) -> None:
+        files = {
+            "": koji_index(
+                "T-Rawhide-20260101.n.0",
+                "T-Rawhide-20260102.n.0",
+                "T-Rawhide-20260102.n.1",
+                "T-Rawhide-20260103.n.0",
+                "T-Rawhide-20260104.n.0",
+                "T-Rawhide-20260105.n.0",
+                "T-Rawhide-20260106.0",
+                "T-Other-20260106.n.0",
+                "latest-T-Rawhide",
+            ),
+            "T-Rawhide-20260102.n.0/STATUS": "FINISHED\n",
+            "T-Rawhide-20260102.n.1/STATUS": "FINISHED_INCOMPLETE\n",
+            "T-Rawhide-20260103.n.0/STATUS": "DOOMED\n",
+            "T-Rawhide-20260104.n.0/STATUS": "STARTED\n",
+            # 20260105 has no STATUS yet.
+            "T-Rawhide-20260106.0/STATUS": "FINISHED\n",
+            "T-Other-20260106.n.0/STATUS": "FINISHED\n",
+        }
+        self.assertEqual(self.advance("T-Rawhide-20260101.n.0", files), "T-Rawhide-20260102.n.1")
+
+    def test_orders_respins_by_number(self) -> None:
+        files = {
+            "": koji_index("T-Rawhide-20260101.n.10", "T-Rawhide-20260101.n.9"),
+            "T-Rawhide-20260101.n.10/STATUS": "FINISHED\n",
+            "T-Rawhide-20260101.n.9/STATUS": "FINISHED\n",
+        }
+        self.assertEqual(self.advance("T-Rawhide-20260101.n.2", files), "T-Rawhide-20260101.n.10")
+
+    def test_stays_without_a_newer_finished_compose(self) -> None:
+        files = {
+            "": koji_index("T-Rawhide-20260101.n.0", "T-Rawhide-20260102.n.0"),
+            "T-Rawhide-20260101.n.0/STATUS": "FINISHED\n",
+            "T-Rawhide-20260102.n.0/STATUS": "STARTED\n",
+        }
+        self.assertEqual(self.advance("T-Rawhide-20260101.n.0", files), "T-Rawhide-20260101.n.0")
+
+    def test_refuses_a_pin_that_is_no_compose_id(self) -> None:
+        with self.assertRaises(SystemExit) as raised:
+            self.advance("t9-$basearch-rolling-20260101", {"": koji_index()})
+        self.assertIn("is not a koji compose ID", str(raised.exception))
+
+
 class Plan(unittest.TestCase):
     def plan(self, boxes: list[str] | None, go: bool) -> tuple[list[str], list[str], list[str]]:
         labelled = {
