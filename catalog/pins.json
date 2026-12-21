@@ -6,7 +6,7 @@
     "snapshot": "20261220T023645Z"
   },
   "fedora.rawhide": {
-    "snapshot": "f46-$basearch-rawhide-20261220"
+    "snapshot": "Fedora-Rawhide-20261219.n.0"
   },
   "go.releases": {
     "versions": [

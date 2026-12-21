@@ -44,7 +44,8 @@ against. For each release it bundles the repository definitions, the release ide
 sets, a package manager (the pinned solve environment that images start from), a buildroot for package
 builds, and a box. tine's own catalog is [`catalog//`](../catalog/BUCK) and declares these releases:
 
-- `fedora.rawhide`: pinned to an rpmrepo compose snapshot, so packages never vanish underneath the pins
+- `fedora.rawhide`: pinned to a dated koji compose, fetched through a distro-snapshot proxy that keeps it
+  after koji deletes it two weeks later
 - `arch.rolling`: pinned to a day in the Arch Linux Archive, whose dated trees serve databases that never
   change under a committed pin
 - `debian.testing`: pinned to a timestamp in the Debian archive, whose dated trees serve indexes that
