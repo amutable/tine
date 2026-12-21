@@ -5,19 +5,19 @@
         "out": "repodata/86e6ef34119d9c1931c9f21192d38d7fb69666bd2a394bd2fcb88698f440f25d-primary.xml.zst",
         "sha256": "86e6ef34119d9c1931c9f21192d38d7fb69666bd2a394bd2fcb88698f440f25d",
         "size": 15279734,
-        "url": "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46/f46-aarch64-rawhide-20261220/repodata/86e6ef34119d9c1931c9f21192d38d7fb69666bd2a394bd2fcb88698f440f25d-primary.xml.zst"
+        "url": "https://distro-snapshot.amutable.workers.dev/kojipkgs.fedoraproject.org/compose/rawhide/Fedora-Rawhide-20261219.n.0/compose/Everything/aarch64/os/repodata/86e6ef34119d9c1931c9f21192d38d7fb69666bd2a394bd2fcb88698f440f25d-primary.xml.zst"
       },
       {
         "out": "repodata/0cc9f093b02b35c445945849ddb238574d70667f2487843adca5b50eeddd753c-filelists.xml.zst",
         "sha256": "0cc9f093b02b35c445945849ddb238574d70667f2487843adca5b50eeddd753c",
         "size": 45368086,
-        "url": "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46/f46-aarch64-rawhide-20261220/repodata/0cc9f093b02b35c445945849ddb238574d70667f2487843adca5b50eeddd753c-filelists.xml.zst"
+        "url": "https://distro-snapshot.amutable.workers.dev/kojipkgs.fedoraproject.org/compose/rawhide/Fedora-Rawhide-20261219.n.0/compose/Everything/aarch64/os/repodata/0cc9f093b02b35c445945849ddb238574d70667f2487843adca5b50eeddd753c-filelists.xml.zst"
       },
       {
         "out": "repodata/b856503ef5bfcda39048b776af05131917609af053d96de6f6af5a6ed47fb2cb-comps-Everything.aarch64.xml.zst",
         "sha256": "b856503ef5bfcda39048b776af05131917609af053d96de6f6af5a6ed47fb2cb",
         "size": 290782,
-        "url": "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46/f46-aarch64-rawhide-20261220/repodata/b856503ef5bfcda39048b776af05131917609af053d96de6f6af5a6ed47fb2cb-comps-Everything.aarch64.xml.zst"
+        "url": "https://distro-snapshot.amutable.workers.dev/kojipkgs.fedoraproject.org/compose/rawhide/Fedora-Rawhide-20261219.n.0/compose/Everything/aarch64/os/repodata/b856503ef5bfcda39048b776af05131917609af053d96de6f6af5a6ed47fb2cb-comps-Everything.aarch64.xml.zst"
       }
     ],
     "inline": {

@@ -28,12 +28,13 @@ _DEBIAN_ARCHITECTURES = ["x86_64", "arm64"]
 # The snapshot of every pinned release is in pins.json, keyed by the release name. refresh-catalog --advance
 # moves each pin to the newest snapshot its mirror offers.
 
-# Pinned rpmrepo compose snapshot: packages never vanish underneath committed pins.
+# A dated koji compose, fetched through distro-snapshot: koji deletes a compose after two weeks, and
+# the proxy keeps every file it served until nobody requested it for five months.
 fedora.release(
     name = "fedora.rawhide",
     version = "rawhide",
     architectures = _FEDORA_ARCHITECTURES,
-    rpmrepo_mirror = "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46",
+    proxy = "https://distro-snapshot.amutable.workers.dev",
     # Rawhide's key and the next one, like in fedora-repos-rawhide: about a week before branching,
     # Fedora re-signs all of rawhide with the next key. Move after each branching.
     signing_keys = fedora.signing_keys("46", "47"),

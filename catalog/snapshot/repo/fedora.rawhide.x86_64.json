@@ -5,19 +5,19 @@
         "out": "repodata/d089c2cd8b4351c0588df3b3354c366fca6ff6a8b097fefb7cdca59e77f37e45-primary.xml.zst",
         "sha256": "d089c2cd8b4351c0588df3b3354c366fca6ff6a8b097fefb7cdca59e77f37e45",
         "size": 16320049,
-        "url": "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46/f46-x86_64-rawhide-20261220/repodata/d089c2cd8b4351c0588df3b3354c366fca6ff6a8b097fefb7cdca59e77f37e45-primary.xml.zst"
+        "url": "https://distro-snapshot.amutable.workers.dev/kojipkgs.fedoraproject.org/compose/rawhide/Fedora-Rawhide-20261219.n.0/compose/Everything/x86_64/os/repodata/d089c2cd8b4351c0588df3b3354c366fca6ff6a8b097fefb7cdca59e77f37e45-primary.xml.zst"
       },
       {
         "out": "repodata/9d82d2c2aac3b29cf36ab2ce983363e5ad658c4f6269f4cf1ae8c672360349da-filelists.xml.zst",
         "sha256": "9d82d2c2aac3b29cf36ab2ce983363e5ad658c4f6269f4cf1ae8c672360349da",
         "size": 48186149,
-        "url": "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46/f46-x86_64-rawhide-20261220/repodata/9d82d2c2aac3b29cf36ab2ce983363e5ad658c4f6269f4cf1ae8c672360349da-filelists.xml.zst"
+        "url": "https://distro-snapshot.amutable.workers.dev/kojipkgs.fedoraproject.org/compose/rawhide/Fedora-Rawhide-20261219.n.0/compose/Everything/x86_64/os/repodata/9d82d2c2aac3b29cf36ab2ce983363e5ad658c4f6269f4cf1ae8c672360349da-filelists.xml.zst"
       },
       {
         "out": "repodata/b60c0abe571eca1727f96449583c8e801bc06b9571e74edc8ac821d072e11df0-comps-Everything.x86_64.xml.zst",
         "sha256": "b60c0abe571eca1727f96449583c8e801bc06b9571e74edc8ac821d072e11df0",
         "size": 290197,
-        "url": "https://rpmrepo-gateway.amutable.workers.dev/v2/mirror/public/f46/f46-x86_64-rawhide-20261220/repodata/b60c0abe571eca1727f96449583c8e801bc06b9571e74edc8ac821d072e11df0-comps-Everything.x86_64.xml.zst"
+        "url": "https://distro-snapshot.amutable.workers.dev/kojipkgs.fedoraproject.org/compose/rawhide/Fedora-Rawhide-20261219.n.0/compose/Everything/x86_64/os/repodata/b60c0abe571eca1727f96449583c8e801bc06b9571e74edc8ac821d072e11df0-comps-Everything.x86_64.xml.zst"
       }
     ],
     "inline": {
