@@ -788,9 +788,10 @@ class chroot:
 
 
 def _users(mount: str) -> str:
-    """Describe the processes whose root, working directory, executable or open files are under `mount`."""
+    """Describe the processes and submounts that keep `mount` busy."""
     # The sandbox has no PID namespace. A process that a package script starts in the background therefore
     # keeps running after the package manager exits. A strict unmount of the root then fails with EBUSY.
+    prefix = mount.rstrip("/") + "/"
     users = []
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
@@ -800,6 +801,9 @@ def _users(mount: str) -> str:
             links += [f"/proc/{pid}/fd/{fd}" for fd in os.listdir(f"/proc/{pid}/fd")]
             with open(f"/proc/{pid}/comm") as stream:
                 command = stream.read().strip()
+            # A file that a process maps stays in use after the process closes its file descriptor.
+            with open(f"/proc/{pid}/maps") as stream:
+                fields = [line.rstrip("\n").split(maxsplit=5) for line in stream]
         # The process exited, or it belongs to another user.
         except OSError:
             continue
@@ -808,9 +812,26 @@ def _users(mount: str) -> str:
                 path = os.readlink(link)
             except OSError:
                 continue
-            if path == mount or path.startswith(mount.rstrip("/") + "/"):
+            if path == mount or path.startswith(prefix):
                 users.append(f"{pid} ({command}) {link.removeprefix(f'/proc/{pid}/')} {path}")
-    return f"used by {'; '.join(users)}" if users else "and tine found no process that uses it"
+        mapped = {field[5].removesuffix(" (deleted)") for field in fields if len(field) == 6}
+        users += [f"{pid} ({command}) maps {path}" for path in sorted(mapped) if path.startswith(prefix)]
+    # A strict unmount also fails while the mount has a submount.
+    with open("/proc/self/mountinfo") as stream:
+        points = [_unescape(line.split()[4]) for line in stream]
+    submounts = [point for point in points if point.startswith(prefix)]
+    found = [
+        *([f"used by {'; '.join(users)}"] if users else []),
+        *([f"with the submounts {', '.join(submounts)}"] if submounts else []),
+    ]
+    return ", ".join(found) if found else "and tine found no process or submount that uses it"
+
+
+def _unescape(field: str) -> str:
+    """Decode a path of /proc/self/mountinfo, which escapes space, tab, newline and backslash in octal."""
+    for escaped, character in (("\\040", " "), ("\\011", "\t"), ("\\012", "\n"), ("\\134", "\\")):
+        field = field.replace(escaped, character)
+    return field
 
 
 class _Mount:
@@ -853,9 +874,19 @@ class _Mount:
             try:
                 umount2(mounted, self._unmount_flags | UMOUNT_NOFOLLOW)
             except OSError as error:
-                if error.errno == errno.EBUSY:
-                    error.strerror = f"{error.strerror}, {_users(mounted)}"
-                raise
+                if error.errno != errno.EBUSY:
+                    raise
+                # A process that is exiting, or a submount that the kernel frees after a lazy unmount, keeps
+                # the mount busy for a moment after the package manager exits. _users() runs before the
+                # retry, because a scan after the retry no longer finds such a process. A strict unmount
+                # that succeeds on the retry still shows that no process uses the mount.
+                users = _users(mounted)
+                try:
+                    umount2(mounted, self._unmount_flags | UMOUNT_NOFOLLOW)
+                except OSError as retry:
+                    if retry.errno == errno.EBUSY:
+                        retry.strerror = f"{retry.strerror}, {users}"
+                    raise
 
     def attach(self, root: int = AT_FDCWD) -> None:
         """Attach the mount at `target`, resolved inside the directory `root`, and keep it attached."""

@@ -629,6 +629,79 @@ class TestMountContexts(unittest.TestCase):
             self.assertEqual(raised.exception.errno, errno.EBUSY)
             self.assertIn(f"used by {sleep.pid} (sleep) cwd {target}", str(raised.exception))
 
+    def test_a_strict_unmount_retries_once(self) -> None:
+        # A process that exits shortly after the package manager keeps the mount busy for a moment. Fail
+        # the first strict unmount of a bind with EBUSY, and check that the unmount succeeds on the retry
+        # without an error.
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as directory:
+            root = Path(directory).resolve()
+            source, target = root / "source", root / "target"
+            source.mkdir()
+            target.mkdir()
+            unmount = isolation.umount2
+            calls = []
+
+            def busy_once(path: str, flags: int = 0) -> None:
+                calls.append(path)
+                if len(calls) == 1:
+                    raise OSError(errno.EBUSY, os.strerror(errno.EBUSY), path)
+                unmount(path, flags)
+
+            with (
+                mock.patch.object(isolation, "umount2", busy_once),
+                isolation.Bind(source, target, strict_unmount=True) as mounted,
+            ):
+                mounted.mount()
+            self.assertEqual(calls, [str(target)] * 2)
+            self.assertFalse(os.path.ismount(target))
+
+    def test_a_busy_strict_unmount_names_mapped_files_and_submounts(self) -> None:
+        # A file that a process maps keeps the mount busy after the process closes the file, and a
+        # submount keeps its parent busy. Map a file of a strictly unmounted bind in a child, attach a
+        # tmpfs below the bind, and check that the error names the mapped file and the submount.
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as directory:
+            root = Path(directory).resolve()
+            source, target = root / "source", root / "target"
+            source.mkdir()
+            target.mkdir()
+            (source / "library").write_bytes(b"\0" * 4096)
+            (source / "sub").mkdir()
+            script = (
+                "import mmap, sys, time\n"
+                "with open(sys.argv[1], 'rb') as stream:\n"
+                "    mapped = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)\n"
+                "print(flush=True)\n"
+                "time.sleep(100)\n"
+            )
+            child = None
+            try:
+                with (
+                    self.assertRaises(OSError) as raised,
+                    isolation.Bind(source, target, strict_unmount=True) as mounted,
+                ):
+                    mounted.mount()
+                    with isolation.Tmpfs(target / "sub") as tmpfs:
+                        tmpfs.attach()
+                    child = subprocess.Popen(
+                        [sys.executable, "-I", "-c", script, target / "library"], stdout=subprocess.PIPE
+                    )
+                    assert child.stdout is not None
+                    child.stdout.readline()
+            finally:
+                # The strict unmount fails and leaves the bind mounted. Stop the child and unmount the bind
+                # with its submount here.
+                if child is not None:
+                    child.kill()
+                    child.wait()
+                    assert child.stdout is not None
+                    child.stdout.close()
+                isolation.umount2(target, isolation.MNT_DETACH)
+            assert child is not None
+            message = str(raised.exception)
+            self.assertIn(f"{child.pid} (python", message)
+            self.assertIn(f"maps {target}/library", message)
+            self.assertIn(f"with the submounts {target}/sub", message)
+
     def test_bind_of_symlink_unmounts_without_following_it(self) -> None:
         with tempfile.TemporaryDirectory(dir="/var/tmp") as directory:
             root = Path(directory)
