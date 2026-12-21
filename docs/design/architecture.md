@@ -765,7 +765,7 @@ across solves: the `make-cache` verb prebuilds one cache per configured reposito
 leaves `solver_cache` at its default. Packages end in `.rpm` and the database lives at the usr-merged
 `/usr/lib/sysimage/rpm`. A repository pinned with `rpm.remote_repository()`'s `rpmrepo_mirror` reads its
 snapshot from the catalog's `pins.json`, records that pin in `rpmrepo.*` metadata and advances to the newest
-snapshot its gateway enumerates.
+snapshot its gateway enumerates. A distribution with its own snapshot scheme passes the pin it makes instead.
 
 `rpmkeys` verifies package signatures. The `keyring` driver imports a repository's declared key files into
 rpm 6's filesystem keyring, which names each key by its fingerprint and so checks the declaration without
@@ -783,9 +783,12 @@ scrubs libdnf5 and ldconfig bookkeeping. Documentation and language filtering ar
 back to the input directory it came from.
 
 The default catalog declares Fedora Rawhide from the `fedora.release()` bundle, which also declares the
-release's root box. Another Fedora release gets a root box of its own. It offers no CentOS Stream release:
-nothing publishes immutable CentOS Stream composes, so its pinned metadata stops resolving the moment the
-mirror advances, which is not a repository this can pin.
+release's root box. Another Fedora release gets a root box of its own. A release with `koji_compose`, a
+koji directory of dated composes, reads a compose ID from `pins.json`, records it in `koji.*` metadata and
+advances to the newest compose of the same series and type in the directory's index whose `STATUS` says it
+finished. The default catalog offers no CentOS Stream release: nothing publishes immutable CentOS Stream
+composes, so its pinned metadata stops resolving the moment the mirror advances, which is not a repository
+this can pin.
 
 #### Import and build flow
 
