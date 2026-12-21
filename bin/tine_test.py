@@ -107,7 +107,7 @@ def scratch(case: unittest.TestCase, prefix: str = "tine-test.") -> Path:
 
 
 def pins(cell: Path, spec: object | None = None) -> Path:
-    """Write the `tine.lock.json` of a cell. It pins a usable Buck2 unless the caller passes `spec`."""
+    """Write the `tine.pins.json` of a cell. It pins a usable Buck2 unless the caller passes `spec`."""
     path = cell / tine.PINS
     path.parent.mkdir(parents=True, exist_ok=True)
     default = {
@@ -2041,7 +2041,7 @@ sha256 = "{"b" * 64}"
             tine.ensure_buck2_binary({}, self.cell({"ruff": {}}))
 
     def test_a_cell_with_no_pins(self) -> None:
-        with self.assertRaisesRegex(SystemExit, "cannot read .*tine.lock.json"):
+        with self.assertRaisesRegex(SystemExit, "cannot read .*tine.pins.json"):
             tine.ensure_buck2_binary({}, scratch(self, "tine-test-cell."))
 
     def test_a_machine_buck2_is_not_published_for(self) -> None:
@@ -2840,7 +2840,7 @@ class TestRefreshProjectBuckconfig(unittest.TestCase):
 
 
 class TestInit(unittest.TestCase):
-    """Tests for `init`. The checkout is a directory with a `tine.lock.json` and a `.buckconfig`."""
+    """Tests for `init`. The checkout is a directory with a `tine.pins.json` and a `.buckconfig`."""
 
     @override
     def setUp(self) -> None:
@@ -3093,7 +3093,7 @@ class TestInitBootstrap(RepositoryTestCase):
         self.assertFalse((self.into / tine.COMMAND).exists())
 
     def test_subdir_keeps_the_configuration_in_tine(self) -> None:
-        # `--subdir` writes tine.toml, tine.lock.json and bin/tine into tine/, and the checkout goes
+        # `--subdir` writes tine.toml, tine.pins.json and bin/tine into tine/, and the checkout goes
         # into tine/tine/. Check where init writes each file, and that the project root contains
         # only .buckconfig and .gitignore.
         self.init("--subdir")
@@ -3120,7 +3120,7 @@ class TestInitBootstrap(RepositoryTestCase):
     def test_a_project_that_keeps_its_configuration_in_tine(self) -> None:
         # A project can keep tine.toml in its tine/ directory, with its own script as tine/bin/tine
         # and the checkout in tine/tine/. Check that `init --bootstrap` replaces tine/bin/tine and pins
-        # tine in tine/tine.lock.json, and names tine/tine/ as the directory to ignore.
+        # tine in tine/tine.pins.json, and names tine/tine/ as the directory to ignore.
         config = self.into / tine.CONFIG_DIR
         (config / "bin").mkdir(parents=True)
         (config / tine.CONFIG).write_text('[buckconfig.cells]\nroot = "."\ntine = "tine/tine"\n')
@@ -3290,7 +3290,7 @@ class TestGithubCommand(unittest.TestCase):
 
 
 class TestPinnedGh(unittest.TestCase):
-    """`tine github` downloads the gh that tine.lock.json pins without Buck."""
+    """`tine github` downloads the gh that tine.pins.json pins without Buck."""
 
     def test_the_gh_of_the_host_architecture(self) -> None:
         # The gh pin names aarch64 arm64, and its archive contains gh in bin/ below `strip_prefix`. Pin gh
@@ -3925,7 +3925,7 @@ class TestMain(unittest.TestCase):
         # ty configuration that exists. A project that uses tine's catalog has no catalog pins to move.
         with tempfile.TemporaryDirectory(prefix="tine-test.", dir="/var/tmp") as directory:
             root = Path(directory)
-            data = root / "tine.lock.json"
+            data = root / "tine.pins.json"
             data.write_text(json.dumps({"ruff": {}, "go": {}}))
             (root / "ty.toml").touch()
             with (
@@ -4006,7 +4006,7 @@ class TestMain(unittest.TestCase):
                 tine.main(["update", "fedora.rawhide"])
 
     def test_update_reads_the_pins_next_to_the_configuration(self) -> None:
-        # A project with tine.toml in tine/ keeps tine.lock.json in tine/ as well. Check that update
+        # A project with tine.toml in tine/ keeps tine.pins.json in tine/ as well. Check that update
         # moves the pins in that file, and that a moved pin reaches regenerate_bootstrap() and the hook in
         # tine/tine.toml. The callback returns the files of both, which `--commit` commits.
         root = scratch(self)

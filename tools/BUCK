@@ -3,7 +3,7 @@
 
 """Pinned tool binaries and development commands fetched by Buck."""
 
-load("//:tine.lock.json", _pins = "value")
+load("//:tine.pins.json", _pins = "value")
 load("//box:defs.bzl", "box")
 load("//distribution:defs.bzl", "distribution")
 load("//http:defs.bzl", "http")
@@ -11,7 +11,7 @@ load("//python:defs.bzl", "python")
 
 _RELEASE = "catalog//:default.release"
 
-# Every pinned tool is declared in //:tine.lock.json and moved by `tine update` (see docs/user/images.md). Buck
+# Every pinned tool is declared in //:tine.pins.json and moved by `tine update` (see docs/user/images.md). Buck
 # fetches and verifies every tool except Buck2 and gh, which `bin/tine` fetches.
 
 # Relocatable bootstrap Python; 3.14 provides stdlib zstd for RPM payloads.
@@ -27,7 +27,7 @@ http.tool(
 )
 
 # The Starlark formatter is published as a bare zstd-compressed binary in the releases of Buck2.
-# tine.lock.json pins the formatter and Buck2, so one `tine update` run keeps them on the same release.
+# tine.pins.json pins the formatter and Buck2, so one `tine update` run keeps them on the same release.
 http.tool(
     name = "starlark-fmt",
     compressed = True,

@@ -40,7 +40,7 @@ Cell layout and architecture: [the design plan](docs/design/architecture.md). Us
 
 ## Commands
 
-`mise.toml` puts `./bin` and `./tools` on `PATH`; every pinned tool is declared in `tine.lock.json`.
+`mise.toml` puts `./bin` and `./tools` on `PATH`; every pinned tool is declared in `tine.pins.json`.
 `tine buck` runs Buck with the mounts declared by `tine mount` in `.buck/tine-mounts.toml`.
 
 - **Build everything:** `buck build tine//... catalog//...`, which runs no tests. The catalog is a cell of
