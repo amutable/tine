@@ -53,6 +53,7 @@ from util import (
 )
 
 DEFAULT_CATALOG = "catalog//"
+CATALOG = f"{DEFAULT_CATALOG}:"
 BOX_LOCK_LABEL = "tine:box-lock"
 # Keep in sync with the lock targets `box.new` declares in box/build.bzl.
 BOX_LOCK_INFIX = ".lock."
@@ -77,13 +78,6 @@ ARMOR_FOOTER = b"-----END PGP PUBLIC KEY BLOCK-----"
 _PUBLIC_KEY_PACKET = (0x98, 0x99, 0x9A, 0xC6)
 
 
-def _catalog_pattern(catalog: str) -> str:
-    package = catalog.removesuffix(":")
-    if "//" not in package or ":" in package or "..." in package:
-        fail(f"catalog: expected a package label, got {catalog!r}")
-    return f"{package}:"
-
-
 def _targets_with_label(catalog: str, label: str) -> list[str]:
     """Targets carrying `label` in the selected catalog package."""
     return sorted(buck_output("uquery", f"attrfilter(labels, '{label}', {catalog})").split())
@@ -91,13 +85,6 @@ def _targets_with_label(catalog: str, label: str) -> list[str]:
 
 def _name_of(target: str) -> str:
     return target.rsplit(":", 1)[1]
-
-
-def _catalog_directory(targets: list[str]) -> Path:
-    packages = {target.rsplit(":", 1)[0] for target in targets}
-    if len(packages) != 1:
-        fail(f"catalog: expected targets in one package, found {sorted(packages)}")
-    return package_directory(packages.pop())
 
 
 def _lock_path(kind: str, stem: str, architecture: str) -> Path:
@@ -601,7 +588,7 @@ def _plan(
     targets = all_resolves + snapshots + all_go_releases
     if not targets:
         fail(f"catalog: no repository/box refresh targets found in {catalog}")
-    return _catalog_directory(targets), snapshots, resolves, go_releases
+    return package_directory(DEFAULT_CATALOG), snapshots, resolves, go_releases
 
 
 def _regenerate(
@@ -633,15 +620,13 @@ def _regenerate(
         yield catalog_dir / _box_lock_path(target), _resolve(target)
 
 
-def _commit(catalog_dir: Path, pin_file: Path | None) -> None:
+def _commit(catalog_dir: Path) -> None:
     """Commit the refreshed catalog, pins, keys and snapshots alike.
 
     Scoped to the catalog directory rather than the files just written, because a repository
-    snapshotted for the first time is not tracked yet. The pins.json of the catalog cell is outside
-    that directory when the refresh covers another package.
+    snapshotted for the first time is not tracked yet.
     """
-    paths = ["."] + ([str(pin_file.relative_to(catalog_dir, walk_up=True))] if pin_file is not None else [])
-    if not commit_paths(catalog_dir, paths, "catalog: Refresh pinned snapshots and box locks"):
+    if not commit_paths(catalog_dir, ["."], "catalog: Refresh pinned snapshots and box locks"):
         print("==> the catalog is already up to date, nothing to commit", file=sys.stderr)
 
 
@@ -666,12 +651,6 @@ def _differences(committed: Path, regenerated: str, limit: int = 24) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="catalog")
-    p.add_argument(
-        "catalog",
-        nargs="?",
-        default=DEFAULT_CATALOG,
-        help=f"catalog package to refresh (default: {DEFAULT_CATALOG})",
-    )
     p.add_argument(
         "--box",
         action="append",
@@ -704,23 +683,19 @@ def main(argv: list[str] | None = None) -> None:
         p.error("--verify leaves the checkout as it found it, so there is nothing to commit")
     if args.advance and args.verify:
         p.error("--verify checks the committed pins, so there is nothing to advance")
-    catalog = _catalog_pattern(args.catalog)
 
     # Run nested commands from the project root so wrappers resolve consistently.
     with contextlib.chdir(buck_output("root", "--kind", "project")) as _:
-        catalog_dir, snapshots, resolves, go_releases = _plan(catalog, args.box, args.go)
+        catalog_dir, snapshots, resolves, go_releases = _plan(CATALOG, args.box, args.go)
         # Lazy: nothing is snapshotted until the loop below asks, after the pins have moved.
         regenerated = _regenerate(catalog_dir, snapshots, resolves, go_releases)
         if not args.verify:
             checkout = _Checkout()
-            # Every pinned target reads its pin from the catalog cell's pins.json, wherever the target is
-            # declared.
-            pin_file = package_directory(DEFAULT_CATALOG) / PINS
-            moved = 0
+            pin_file = catalog_dir / PINS
             try:
                 if args.advance:
-                    moved = _advance_snapshots(checkout, catalog, snapshots, pin_file)
-                    moved += _advance_go_releases(checkout, go_releases, pin_file)
+                    _advance_snapshots(checkout, CATALOG, snapshots, pin_file)
+                    _advance_go_releases(checkout, go_releases, pin_file)
                 for path, content in regenerated:
                     checkout.write(path, content)
             except BaseException:
@@ -728,7 +703,7 @@ def main(argv: list[str] | None = None) -> None:
                 checkout.restore()
                 raise
             if args.commit:
-                _commit(catalog_dir, pin_file if moved else None)
+                _commit(catalog_dir)
             return
 
         print("==> verifying the committed catalog matches", file=sys.stderr)

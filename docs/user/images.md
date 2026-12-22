@@ -186,9 +186,8 @@ tine buck run tine//tools:check
 ```
 
 `refresh-catalog` refreshes the `catalog//` cell, which is the project's catalog if it declares one. A
-project declares its releases in the root package of that cell, because tine fails to load a release declared
-anywhere else. To refresh the repositories and boxes of another package, pass it after `--`, for example
-`tine buck run tine//tools:refresh-catalog -- my_project//boxes`. `verify-catalog` performs the same
+project declares its releases, and the repositories and go.releases targets that read a pin, in the root
+package of that cell, because tine fails to load them anywhere else. `verify-catalog` performs the same
 generation and fails when the committed JSON differs. The pinning and refresh mechanism is described in
 [architecture.md](../design/architecture.md).
 
