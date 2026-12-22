@@ -9,7 +9,6 @@ load("//distribution:defs.bzl", "distribution")
 load("//package:build.bzl", "PACKAGE_BUILD_ATTRS", "package_build", "package_build_source")
 load("//package:buildroot.bzl", "BuildrootInfo", "package_buildroot", "recipe_snapshot")
 load("//package:packaging.bzl", "pinned_packaging")
-load("//package:pins.bzl", "pin_key", "pinned_snapshot")
 load("//package:repository.bzl", "RepositoryPin", "declare_remote_repository")
 load("//package:system.bzl", "PackageSystemInfo")
 load("//project:source.bzl", "SourceTreeInfo")
@@ -20,27 +19,14 @@ def rpm_remote_repository(
     name: str,
     architectures: list[str],
     baseurl: str | None = None,
-    rpmrepo_mirror: str | None = None,
-    pin_group: str | None = None,
     pin: RepositoryPin | None = None,
     **kwargs,
 ) -> None:
-    """Declare an RPM repository, optionally pinned to an rpmrepo compose snapshot or by `pin`.
+    """Declare an RPM repository, optionally pinned by `pin`.
 
-    A repository with `rpmrepo_mirror` reads its snapshot from the catalog's pins.json under the key that
-    `pin_key()` makes of `pin_group`, by default its name without `.repository`. A distribution with its
-    own snapshot scheme, such as fedora.release()'s koji composes, passes the `pin` it makes instead.
+    RPM itself has no snapshot scheme, so a distribution that has one, such as fedora.release()'s koji
+    composes, makes the `pin`.
     """
-    if rpmrepo_mirror != None:
-        if pin != None:
-            fail("rpm_remote_repository takes rpmrepo_mirror or pin, not both: {}".format(name))
-        group = pin_key(pin_group or name.removesuffix(".repository"))
-        snapshot = pinned_snapshot(group)
-        pin = RepositoryPin(
-            baseurl = rpmrepo_mirror.rstrip("/") + "/" + snapshot,
-            group = group,
-            metadata = {"rpmrepo.mirror": rpmrepo_mirror, "rpmrepo.snapshot": snapshot},
-        )
     declare_remote_repository(
         name = name,
         what = "rpm_remote_repository",

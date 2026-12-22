@@ -4,11 +4,10 @@
 """Refresh pure catalog snapshots, then resolve box transactions against those pins.
 
 With `--advance`, repositories pinned to a mirror that publishes snapshots first advance their pin in
-the catalog's pins.json to the newest snapshot: an rpmrepo gateway enumerates them, a koji compose
-directory lists its composes and says which have finished, the Arch Linux Archive publishes a tree
-per day and records when it last finished one, and the Debian archive lists every timestamp it
-holds. Repositories of one pin group advance together, and rolling back means
-editing the pin.
+the catalog's pins.json to the newest snapshot: a koji compose directory lists its composes and says
+which have finished, the Arch Linux Archive publishes a tree per day and records when it last
+finished one, and the Debian archive lists every timestamp it holds. Repositories of one pin group
+advance together, and rolling back means editing the pin.
 A go.releases target pins one Go release per minor version in pins.json, and its snapshot contains the
 archives of those releases. An advance pins the newest patch release of every minor version from Go 1.21
 on that go.dev lists.
@@ -161,10 +160,8 @@ class Pin:
     mirror: str
     # The key of the pin in pins.json, shared by every repository of one pin group.
     group: str
-    # Exactly as pins.json contains it, `$basearch` included.
+    # Exactly as pins.json contains it.
     snapshot: str
-    # What the mirror serves, and so what the pin names one snapshot of each.
-    architectures: tuple[str, ...]
 
     @property
     def name(self) -> str:
@@ -177,7 +174,7 @@ def _pinned_repositories(catalog: str, label: str, prefix: str) -> list[Pin]:
     out = buck_output(
         "uquery",
         "--json",
-        "--output-attribute=^(architectures|metadata)$",
+        "--output-attribute=^metadata$",
         f"attrfilter(labels, '{label}', {catalog})",
     )
     pins = []
@@ -195,7 +192,6 @@ def _pinned_repositories(catalog: str, label: str, prefix: str) -> list[Pin]:
                     mirror=pin["mirror"],
                     group=metadata[PIN_GROUP],
                     snapshot=pin["snapshot"],
-                    architectures=tuple(attributes["architectures"]),
                 )
             )
     return pins
@@ -296,68 +292,6 @@ def _advance(
             _write_pin(checkout, pin_file, group, "snapshot", wanted)
             advanced += 1
     return advanced
-
-
-def _series(snapshot: str) -> str:
-    """A snapshot id's series: everything before the trailing datestamp (rpmrepo's naming)."""
-    return snapshot.rsplit("-", 1)[0]
-
-
-def _datestamp(snapshot: str) -> str:
-    """A snapshot id's trailing datestamp."""
-    return snapshot.rsplit("-", 1)[1]
-
-
-def _pinned_snapshot(pin: Pin, architecture: str) -> str:
-    """The snapshot id one architecture of a pinned repository is served from, as the mirror spells it.
-
-    The rule that expands the pin's placeholder writes it into that architecture's snapshot spec,
-    so this reads it from there.
-    """
-    # Keep the subtarget name in sync with `_manifest_subtarget` in package/repository.bzl.
-    subtarget = f"{pin.target}[manifest.{architecture}]"
-    manifest = buck_output("build", "--show-full-simple-output", subtarget)
-    spec = cast(dict[str, str], json.loads(Path(manifest).read_text(encoding="utf-8")))
-    return spec["baseurl"].rsplit("/", 1)[1]
-
-
-def _newest_rpmrepo_snapshot(pins: list[Pin]) -> str:
-    """The newest snapshot every repository and architecture sharing one rpmrepo pin can move to.
-
-    The answer is a pin like the one read, placeholder and all: a refresh moves the datestamp and
-    leaves the shape of the id the catalog maintains alone.
-    """
-    offers = {
-        f"{pin.name} ({architecture})": _newest_snapshot(
-            pin.name, pin.mirror, _series(_pinned_snapshot(pin, architecture))
-        )
-        for pin in pins
-        for architecture in pin.architectures
-    }
-    # A group shares its pin, so any member's series is the series of all of them.
-    wanted = {f"{_series(pins[0].snapshot)}-{_datestamp(offer)}" for offer in offers.values()}
-    if len(wanted) != 1:
-        detail = ", ".join(f"{who} offers {offer}" for who, offer in sorted(offers.items()))
-        fail(f"catalog: one pin cannot advance to several snapshots: {detail}")
-    return wanted.pop()
-
-
-def _newest_snapshot(repository: str, mirror: str, series: str) -> str:
-    """The newest snapshot of `series` that the mirror's gateway enumerates."""
-    gateway, found, _ = mirror.partition("/v2/mirror/")
-    if not found:
-        fail(f"{repository}: mirror {mirror!r} is not an rpmrepo /v2/mirror/ URL")
-
-    def enumerate_snapshots() -> list[object]:
-        with urlopen(gateway + "/v2/enumerate", agent="tine-catalog") as response:
-            return cast(list[object], json.load(response))
-
-    snapshots = with_retries(f"{repository}: enumerate", enumerate_snapshots)
-    matches = [s for s in snapshots if isinstance(s, str) and _series(s) == series]
-    if not matches:
-        fail(f"{repository}: the mirror enumerates no {series!r} snapshots")
-    # Snapshot ids end in a datestamp, so the newest sorts last.
-    return max(matches)
 
 
 # `<series>-<YYYYMMDD>[.<type>].<respin>`, as productmd names a compose, e.g. Fedora-Rawhide-20261220.n.0.
@@ -492,7 +426,6 @@ def _advance_snapshots(checkout: _Checkout, catalog: str, selected: list[str], p
     wanted = set(selected)
     advanced = 0
     for label, prefix, newest in (
-        (RPM_REMOTE_REPOSITORY_LABEL, "rpmrepo", _newest_rpmrepo_snapshot),
         (RPM_REMOTE_REPOSITORY_LABEL, "koji", _newest_koji_compose),
         (PACMAN_REMOTE_REPOSITORY_LABEL, "archlinux", _newest_archive_snapshot),
         (DEB_REMOTE_REPOSITORY_LABEL, "debian", _newest_debian_snapshot),

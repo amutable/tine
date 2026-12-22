@@ -5,53 +5,28 @@
 
     buck test tine//tools:catalog-test
 
-The gateway enumeration is stubbed, so advancing a pin is covered offline. Armoring a key is checked
+The mirrors are stubbed, so advancing a pin is covered offline. Armoring a key is checked
 against the dev box's gpg, and a failed refresh's rollback against a scratch checkout.
 """
 
 import base64
-import contextlib
 import json
 import subprocess
 import tempfile
 import unittest
 from collections.abc import Callable
 from pathlib import Path
-from typing import cast, override
+from typing import cast
 from unittest import mock
 
 import catalog
 
-MIRROR = "https://mirror.test/v2/mirror/public/t9"
-
-# What each fixture repository's manifest says it is pinned to, per architecture, in place of
-# building the manifest: (target, architecture) -> snapshot id as the mirror spells it.
-SERVED: dict[tuple[str, str], str] = {}
+MIRROR = "https://mirror.test"
 
 
-def pin(
-    snapshot: str, name: str = "test.rolling", group: str = "test.rolling", **snapshots: str
-) -> catalog.Pin:
-    """A repository's pin as `_pinned_repositories` reads it, serving `snapshots` per architecture."""
-    target = f"catalog//:{name}.repository"
-    for architecture, served in snapshots.items():
-        SERVED[(target, architecture)] = served
-    return catalog.Pin(
-        target=target,
-        mirror=MIRROR,
-        group=group,
-        snapshot=snapshot,
-        architectures=tuple(snapshots),
-    )
-
-
-def two_architectures(snapshot: str) -> catalog.Pin:
-    """A pin whose mirror serves arm64 and x86_64, each under rpm's name for it."""
-    return pin(
-        snapshot,
-        arm64=snapshot.replace("$basearch", "aarch64"),
-        x86_64=snapshot.replace("$basearch", "x86_64"),
-    )
+def pin(snapshot: str, name: str = "test.rolling", group: str = "test.rolling") -> catalog.Pin:
+    """A repository's pin as `_pinned_repositories` reads it."""
+    return catalog.Pin(target=f"catalog//:{name}.repository", mirror=MIRROR, group=group, snapshot=snapshot)
 
 
 def git(tracked: bool) -> Callable[..., subprocess.CompletedProcess[str]]:
@@ -241,61 +216,6 @@ class LockPaths(unittest.TestCase):
             catalog._go_releases_path("catalog//:go")
 
 
-class NewestRpmrepoSnapshot(unittest.TestCase):
-    @override
-    def setUp(self) -> None:
-        # Where the tool would build a manifest, answer from the fixtures.
-        patched = mock.patch.object(
-            catalog,
-            "_pinned_snapshot",
-            side_effect=lambda pin, architecture: SERVED[(pin.target, architecture)],
-        )
-        patched.start()
-        self.addCleanup(patched.stop)
-
-    def enumerating(
-        self, *snapshots: str
-    ) -> contextlib.AbstractContextManager[mock.MagicMock | mock.AsyncMock]:
-        """Stub the mirror, answering each series it is asked about with the next snapshot given."""
-        return mock.patch.object(catalog, "_newest_snapshot", side_effect=snapshots)
-
-    def test_moves_the_datestamp_and_keeps_the_placeholder(self) -> None:
-        with self.enumerating("t9-x86_64-rolling-20260202"):
-            newest = catalog._newest_rpmrepo_snapshot(
-                [pin("t9-$basearch-rolling-20260101", x86_64="t9-x86_64-rolling-20260101")]
-            )
-        self.assertEqual(newest, "t9-$basearch-rolling-20260202")
-
-    def test_enumerates_the_series_of_every_architecture(self) -> None:
-        with self.enumerating(
-            "t9-aarch64-rolling-20260202", "t9-x86_64-rolling-20260202"
-        ) as newest_snapshot:
-            catalog._newest_rpmrepo_snapshot([two_architectures("t9-$basearch-rolling-20260101")])
-        self.assertEqual(
-            [call.args[2] for call in newest_snapshot.call_args_list],
-            ["t9-aarch64-rolling", "t9-x86_64-rolling"],
-        )
-
-    def test_refuses_architectures_on_different_days(self) -> None:
-        with self.enumerating("t9-aarch64-rolling-20260201", "t9-x86_64-rolling-20260202"):
-            with self.assertRaises(SystemExit) as raised:
-                catalog._newest_rpmrepo_snapshot([two_architectures("t9-$basearch-rolling-20260101")])
-        self.assertIn("one pin cannot advance to several snapshots", str(raised.exception))
-        self.assertIn("(arm64) offers t9-aarch64-rolling-20260201", str(raised.exception))
-
-    def test_refuses_repositories_on_different_days(self) -> None:
-        shared = "t9-$basearch-rolling-20260101"
-        with self.enumerating("t9-x86_64-rolling-20260201", "t9-x86_64-rolling-20260202"):
-            with self.assertRaises(SystemExit) as raised:
-                catalog._newest_rpmrepo_snapshot(
-                    [
-                        pin(shared, name="test.core", x86_64="t9-x86_64-rolling-20260101"),
-                        pin(shared, name="test.extra", x86_64="t9-x86_64-rolling-20260101"),
-                    ]
-                )
-        self.assertIn("one pin cannot advance to several snapshots", str(raised.exception))
-
-
 KOJI = "https://koji.test/compose/rawhide"
 
 
@@ -312,7 +232,6 @@ class NewestKojiCompose(unittest.TestCase):
             mirror=KOJI,
             group="test.rolling",
             snapshot=pinned,
-            architectures=("x86_64",),
         )
         with mock.patch.object(
             catalog, "_read_koji", side_effect=lambda what, url: files.get(url.removeprefix(KOJI + "/"))
@@ -360,7 +279,7 @@ class NewestKojiCompose(unittest.TestCase):
 
     def test_refuses_a_pin_that_is_no_compose_id(self) -> None:
         with self.assertRaises(SystemExit) as raised:
-            self.advance("t9-$basearch-rolling-20260101", {"": koji_index()})
+            self.advance("latest-T-Rawhide", {"": koji_index()})
         self.assertIn("is not a koji compose ID", str(raised.exception))
 
 

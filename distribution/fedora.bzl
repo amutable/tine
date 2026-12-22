@@ -128,7 +128,6 @@ def _release(
     architectures: list[str],
     signing_keys: dict[str, str],
     baseurl: str | None = None,
-    rpmrepo_mirror: str | None = None,
     koji_compose: str | None = None,
     proxy: str | None = None,
     package_set_overrides: dict[str, list[str]] = {},
@@ -152,22 +151,17 @@ def _release(
     _check_name(name, "fedora", version)
     pin = None
     if baseurl != None:
-        if rpmrepo_mirror != None or koji_compose != None:
-            fail("fedora.release takes a baseurl or a pin, not both: {}".format(name))
+        if koji_compose != None or proxy != None:
+            fail("fedora.release takes an unpinned baseurl or a koji_compose and proxy, not both: {}".format(name))
         if has_pin(pin_key(name)):
             fail("fedora.release: catalog//:pins.json pins {}, but it takes a baseurl".format(name))
-    elif rpmrepo_mirror == None or koji_compose != None:
-        # With both, rpm_remote_repository refuses the pin next to rpmrepo_mirror.
+    else:
         pin = _koji_pin(pin_key(name), koji_compose or "{}/{}".format(_KOJI_COMPOSES, version), proxy)
-    if proxy != None and pin == None:
-        fail("fedora.release takes a proxy only for a koji compose: {}".format(name))
 
     rpm_remote_repository(
         name = name + ".repository",
         architectures = architectures,
         baseurl = baseurl,
-        rpmrepo_mirror = rpmrepo_mirror,
-        pin_group = name,
         pin = pin,
         signing_keys = signing_keys,
     )
