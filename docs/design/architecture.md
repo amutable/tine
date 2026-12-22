@@ -783,12 +783,12 @@ scrubs libdnf5 and ldconfig bookkeeping. Documentation and language filtering ar
 back to the input directory it came from.
 
 The default catalog declares Fedora Rawhide from the `fedora.release()` bundle, which also declares the
-release's root box. Another Fedora release gets a root box of its own. A release with `koji_compose`, a
-koji directory of dated composes, reads a compose ID from `pins.json`, records it in `koji.*` metadata and
-advances to the newest compose of the same series and type in the directory's index whose `STATUS` says it
-finished. The default catalog offers no CentOS Stream release: nothing publishes immutable CentOS Stream
-composes, so its pinned metadata stops resolving the moment the mirror advances, which is not a repository
-this can pin.
+release's root box. Another Fedora release gets a root box of its own. A release is pinned to a dated compose
+in `koji_compose`, by default Fedora's koji directory of its version: it reads a compose ID from `pins.json`,
+records it in `koji.*` metadata and advances to the newest compose of the same series and type in the
+directory's index whose `STATUS` says it finished. A `baseurl` takes a repository unpinned instead. The
+default catalog offers no CentOS Stream release: nothing publishes immutable CentOS Stream composes, so its
+pinned metadata stops resolving the moment the mirror advances, which is not a repository this can pin.
 
 #### Import and build flow
 
