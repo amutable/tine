@@ -391,9 +391,8 @@ cacheable build action. The generated transaction is an input to the existing dy
 so the box builds in one invocation without mutating the source tree. Its package selection changes only
 when its authored policy, resolver box, or pinned repository inputs change.
 
-`tine buck run tine//tools:refresh-catalog` refreshes the `catalog//` cell in several
-phases. Pass another package of repositories and boxes after `--`, for example
-`tine buck run tine//tools:refresh-catalog -- my_project//boxes`:
+`tine buck run tine//tools:refresh-catalog` refreshes the root package of the `catalog//` cell in several
+phases:
 
 0. With `--advance`, advance every repository pinned to a mirror that publishes snapshots, by rewriting its
    pin in the `pins.json` of the catalog cell, where every pinned repository reads its snapshot under its pin

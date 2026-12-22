@@ -297,7 +297,7 @@ class Plan(unittest.TestCase):
             mock.patch.object(
                 catalog, "_repositories_for_locks", return_value=["catalog//:fedora.repository"]
             ),
-            mock.patch.object(catalog, "_catalog_directory", return_value=Path("catalog")),
+            mock.patch.object(catalog, "package_directory", return_value=Path("catalog")),
         ):
             _, snapshots, resolves, go_releases = catalog._plan("catalog//", boxes, go)
         return snapshots, resolves, go_releases

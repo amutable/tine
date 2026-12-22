@@ -9,12 +9,11 @@ load("@catalog//:pins.json", _PINS = "value")
 def pin_key(name: str) -> str:
     """The key in pins.json of the pin `name` that a target in the calling package reads."""
 
-    # refresh-catalog --advance only moves a pin when it re-snapshots every target that reads the pin, and
-    # it re-snapshots one package at a time. A pin outside the root package of the catalog cell is therefore
-    # keyed by its package. Targets of two packages then never read one pin.
-    if native.get_cell_name() == "catalog" and native.package_name() == "":
-        return name
-    return "{}//{}:{}".format(native.get_cell_name(), native.package_name(), name)
+    # refresh-catalog only re-snapshots the root package of the catalog cell. A pinned target in another
+    # package would never move.
+    if native.get_cell_name() != "catalog" or native.package_name() != "":
+        fail("{}: only targets in the root package of the catalog cell read pins".format(name))
+    return name
 
 def has_pin(key: str) -> bool:
     return key in _PINS

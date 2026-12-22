@@ -205,9 +205,7 @@ starts with an `@generated` line. When `tine bump` moves the tine pin, it rewrit
 with that line. It writes no missing workflow, so you can delete a workflow that you don't want. To change
 a copy, delete its `@generated` line first. tine then leaves the file alone, and you update it by hand.
 `tine github configure` also leaves alone an existing workflow file without that line, so delete workflows
-that you copied from tine by hand before you run it. The refresh workflow refreshes the `catalog` cell. If
-the project locks boxes in another package, add the package to the `refresh-catalog` command in the copied
-workflow and delete its `@generated` line.
+that you copied from tine by hand before you run it. The refresh workflow refreshes the `catalog` cell.
 
 `tine github configure` fails if the `repository` key is missing, or if the repository has another name on
 GitHub, for example after a rename. When `tine bump` moves the tine pin, it also fails without the key if a

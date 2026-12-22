@@ -5,7 +5,6 @@
 
 load("//box:defs.bzl", "box")
 load("//distribution:defs.bzl", "distribution")
-load("//go:defs.bzl", "go")
 load("//python:defs.bzl", "python")
 
 # The box that go.package() builds in unless a project names its own. Fedora's golang package depends on
@@ -90,11 +89,6 @@ python.binary(
         "//rootfs:rootfs",
     ],
 )
-
-# A catalog declares go.releases before refresh-catalog writes its first snapshot. go/ contains no
-# snapshot for this target, so the graph analysis that lint runs checks that go.releases analyzes
-# without one.
-go.releases(name = "unrefreshed.releases")
 
 python.test(
     name = "test",
