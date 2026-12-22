@@ -398,10 +398,10 @@ phases. Pass another package of repositories and boxes after `--`, for example
 0. With `--advance`, advance every repository pinned to a mirror that publishes snapshots, by rewriting its
    pin in the `pins.json` of the catalog cell, where every pinned repository reads its snapshot under its pin
    group. A remote repository rule records its pin in metadata under a namespace it owns, so a package system
-   joins this phase by declaring a pin. How the newest snapshot is found is the mirror's business: one
-   enumerates its snapshots through a gateway, while another publishes a tree per day and exposes no index at
-   all, but does record when it last finished one, which is the only thing distinguishing a complete day from
-   a half-written one. Repositories of one pin group advance together, because a release's repositories are
+   joins this phase by declaring a pin. How the newest snapshot is found is the mirror's business: one lists
+   its snapshots in an index, while another publishes a tree per day and exposes no index at all, but does
+   record when it last finished one, which is the only thing distinguishing a complete day from a half-written
+   one. Repositories of one pin group advance together, because a release's repositories are
    only guaranteed to solve together when they come from the same snapshot, and a pin never moves backwards.
    A release macro makes its name the pin group of the repositories it owns, and overriding a release's
    mirrors is all or nothing for the same reason. Advancing is scoped to the repositories the same run is
@@ -763,9 +763,8 @@ filelists, and group streams libdnf5 needs, each named by its own checksum, so a
 than bytes and drops the streams nothing will read. Parsing it is expensive enough that the planner reuses it
 across solves: the `make-cache` verb prebuilds one cache per configured repository, which is why this system
 leaves `solver_cache` at its default. Packages end in `.rpm` and the database lives at the usr-merged
-`/usr/lib/sysimage/rpm`. A repository pinned with `rpm.remote_repository()`'s `rpmrepo_mirror` reads its
-snapshot from the catalog's `pins.json`, records that pin in `rpmrepo.*` metadata and advances to the newest
-snapshot its gateway enumerates. A distribution with its own snapshot scheme passes the pin it makes instead.
+`/usr/lib/sysimage/rpm`. RPM itself has no snapshot scheme, so a distribution that has one passes
+`rpm.remote_repository()` the pin it makes.
 
 `rpmkeys` verifies package signatures. The `keyring` driver imports a repository's declared key files into
 rpm 6's filesystem keyring, which names each key by its fingerprint and so checks the declaration without

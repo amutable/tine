@@ -357,13 +357,6 @@ PackageRepositoryInfo = provider(
 # expands it to the package system's own name for the architecture.
 BASEARCH = "$basearch"
 
-def _manifest_subtarget(arch: str) -> str:
-    """The subtarget carrying one architecture's expanded snapshot spec.
-
-    Keep in sync with `_pinned_snapshot` in tools/catalog.py, which reads it to advance a pin.
-    """
-    return "manifest." + arch
-
 # Where a catalog keeps a fetched signing key, named by its fingerprint like rpm names an imported one.
 SIGNING_KEY_DIRECTORY = "snapshot/key"
 SIGNING_KEY_SUFFIX = ".key"
@@ -668,9 +661,7 @@ def remote_repository_base(
 ) -> list[Provider]:
     """Register the package-system-neutral interface to a remote repository.
 
-    `snapshot_specs` maps every served architecture to its snapshot spec. The manifest of every
-    served architecture is offered as `[manifest.<architecture>]`, so refresh-catalog reads each
-    one's expanded URL from the one place that expands it.
+    `snapshot_specs` maps every served architecture to its snapshot spec.
     """
     system = package_system[PackageSystemInfo]
 
@@ -678,7 +669,6 @@ def remote_repository_base(
         return [DefaultInfo(), RunInfo(args = cmd_args(system.snapshot[RunInfo], "--spec", snapshot_specs[served_arch]))]
 
     sub_targets = {_snapshot_subtarget(served_arch): snapshot(served_arch) for served_arch in snapshot_specs}
-    sub_targets.update({_manifest_subtarget(served_arch): [DefaultInfo(default_output = spec)] for served_arch, spec in snapshot_specs.items()})
     sub_targets["manifest"] = [DefaultInfo(default_output = snapshot_specs[arch])]
     sub_targets["snapshot"] = snapshot(arch)
     return [
