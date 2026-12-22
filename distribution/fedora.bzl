@@ -92,6 +92,9 @@ def _check_name(name: str, family: str, version: str) -> None:
     if name != expected:
         fail("{} release name must be {!r}".format(family, expected))
 
+# Fedora's koji, which keeps the composes of each version in a directory of that name.
+_KOJI_COMPOSES = "https://kojipkgs.fedoraproject.org/compose"
+
 def _koji_pin(group: str, koji_compose: str) -> RepositoryPin:
     """Pin the Everything repository of the compose in `koji_compose` that pins.json names under `group`.
 
@@ -127,18 +130,24 @@ def _release(
     """Declare the conventional Fedora release target bundle.
 
     `signing_keys` is stated rather than derived from `version`, as some releases (in particular rawhide)
-    have multiple active trusted keys. `koji_compose` pins the release to the Everything repository of
-    a dated compose in that koji directory, such as https://kojipkgs.fedoraproject.org/compose/rawhide.
+    have multiple active trusted keys.
+
+    The release is pinned to the Everything repository of a dated compose in the koji directory
+    `koji_compose`, by default Fedora's directory of `version`, such as
+    https://kojipkgs.fedoraproject.org/compose/rawhide. A released version's directory only holds its
+    final compose; a branched one's nightly composes are in .../compose/branched. A `baseurl` instead
+    takes that repository unpinned.
     """
     _check_name(name, "fedora", version)
-    pinned = rpmrepo_mirror != None or koji_compose != None
-    if not pinned and has_pin(pin_key(name)):
-        fail("fedora.release: catalog//:pins.json pins {}, but it takes neither rpmrepo_mirror nor koji_compose".format(name))
-    if not pinned and baseurl == None:
-        if version == "rawhide":
-            baseurl = "https://dl.fedoraproject.org/pub/fedora/linux/development/rawhide/Everything/$basearch/os/"
-        else:
-            baseurl = "https://dl.fedoraproject.org/pub/fedora/linux/releases/{}/Everything/$basearch/os/".format(version)
+    pin = None
+    if baseurl != None:
+        if rpmrepo_mirror != None or koji_compose != None:
+            fail("fedora.release takes a baseurl or a pin, not both: {}".format(name))
+        if has_pin(pin_key(name)):
+            fail("fedora.release: catalog//:pins.json pins {}, but it takes a baseurl".format(name))
+    elif rpmrepo_mirror == None or koji_compose != None:
+        # With both, rpm_remote_repository refuses the pin next to rpmrepo_mirror.
+        pin = _koji_pin(pin_key(name), koji_compose or "{}/{}".format(_KOJI_COMPOSES, version))
 
     rpm_remote_repository(
         name = name + ".repository",
@@ -146,7 +155,7 @@ def _release(
         baseurl = baseurl,
         rpmrepo_mirror = rpmrepo_mirror,
         pin_group = name,
-        pin = _koji_pin(pin_key(name), koji_compose) if koji_compose != None else None,
+        pin = pin,
         signing_keys = signing_keys,
     )
     repository_universe(
