@@ -3,9 +3,9 @@
     "files": [
       {
         "out": "multilib.db",
-        "sha256": "f2cf84b6b75bfb997bbd83bd927efca56463468d690b9722512a46e6b0a7f0fb",
-        "size": 85838,
-        "url": "https://archive.archlinux.org/repos/2026/12/19/multilib/os/x86_64/multilib.db"
+        "sha256": "5c9832dea4d37bd015778a417d535124766023a1abc6e5bdaa1af4cdbcfdbc7f",
+        "size": 93996,
+        "url": "https://archive.archlinux.org/repos/2026/12/22/multilib/os/x86_64/multilib.db"
       }
     ],
     "inline": {}

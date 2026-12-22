@@ -2,26 +2,26 @@
   "metadata": {
     "files": [
       {
-        "out": "repodata/d089c2cd8b4351c0588df3b3354c366fca6ff6a8b097fefb7cdca59e77f37e45-primary.xml.zst",
-        "sha256": "d089c2cd8b4351c0588df3b3354c366fca6ff6a8b097fefb7cdca59e77f37e45",
-        "size": 16320049,
-        "url": "https://distro-snapshot.amutable.workers.dev/kojipkgs.fedoraproject.org/compose/rawhide/Fedora-Rawhide-20261219.n.0/compose/Everything/x86_64/os/repodata/d089c2cd8b4351c0588df3b3354c366fca6ff6a8b097fefb7cdca59e77f37e45-primary.xml.zst"
+        "out": "repodata/05a4ac7ba88784012fbb501e31d556981aae77a1bb94611ace59d2e851ddf2e9-primary.xml.zst",
+        "sha256": "05a4ac7ba88784012fbb501e31d556981aae77a1bb94611ace59d2e851ddf2e9",
+        "size": 16333097,
+        "url": "https://distro-snapshot.amutable.workers.dev/kojipkgs.fedoraproject.org/compose/rawhide/Fedora-Rawhide-20261221.n.0/compose/Everything/x86_64/os/repodata/05a4ac7ba88784012fbb501e31d556981aae77a1bb94611ace59d2e851ddf2e9-primary.xml.zst"
       },
       {
-        "out": "repodata/9d82d2c2aac3b29cf36ab2ce983363e5ad658c4f6269f4cf1ae8c672360349da-filelists.xml.zst",
-        "sha256": "9d82d2c2aac3b29cf36ab2ce983363e5ad658c4f6269f4cf1ae8c672360349da",
-        "size": 48186149,
-        "url": "https://distro-snapshot.amutable.workers.dev/kojipkgs.fedoraproject.org/compose/rawhide/Fedora-Rawhide-20261219.n.0/compose/Everything/x86_64/os/repodata/9d82d2c2aac3b29cf36ab2ce983363e5ad658c4f6269f4cf1ae8c672360349da-filelists.xml.zst"
+        "out": "repodata/e4151920ac2498919fa0da983e6d6b42b5d56b9cfbc297d49e10ccaab8115352-filelists.xml.zst",
+        "sha256": "e4151920ac2498919fa0da983e6d6b42b5d56b9cfbc297d49e10ccaab8115352",
+        "size": 48187275,
+        "url": "https://distro-snapshot.amutable.workers.dev/kojipkgs.fedoraproject.org/compose/rawhide/Fedora-Rawhide-20261221.n.0/compose/Everything/x86_64/os/repodata/e4151920ac2498919fa0da983e6d6b42b5d56b9cfbc297d49e10ccaab8115352-filelists.xml.zst"
       },
       {
         "out": "repodata/b60c0abe571eca1727f96449583c8e801bc06b9571e74edc8ac821d072e11df0-comps-Everything.x86_64.xml.zst",
         "sha256": "b60c0abe571eca1727f96449583c8e801bc06b9571e74edc8ac821d072e11df0",
         "size": 290197,
-        "url": "https://distro-snapshot.amutable.workers.dev/kojipkgs.fedoraproject.org/compose/rawhide/Fedora-Rawhide-20261219.n.0/compose/Everything/x86_64/os/repodata/b60c0abe571eca1727f96449583c8e801bc06b9571e74edc8ac821d072e11df0-comps-Everything.x86_64.xml.zst"
+        "url": "https://distro-snapshot.amutable.workers.dev/kojipkgs.fedoraproject.org/compose/rawhide/Fedora-Rawhide-20261221.n.0/compose/Everything/x86_64/os/repodata/b60c0abe571eca1727f96449583c8e801bc06b9571e74edc8ac821d072e11df0-comps-Everything.x86_64.xml.zst"
       }
     ],
     "inline": {
-      "repodata/repomd.xml": "<?xml version='1.0' encoding='utf-8'?>\n<repomd xmlns=\"http://linux.duke.edu/metadata/repo\">\n  <revision>1797658863</revision>\n  <data type=\"primary\">\n    <checksum type=\"sha256\">d089c2cd8b4351c0588df3b3354c366fca6ff6a8b097fefb7cdca59e77f37e45</checksum>\n    <open-checksum type=\"sha256\">906b2fbdd41ba6118d1dc2d72ecf0b3360be3ae04034f1b9f0b3cf065ce66762</open-checksum>\n    <location href=\"repodata/d089c2cd8b4351c0588df3b3354c366fca6ff6a8b097fefb7cdca59e77f37e45-primary.xml.zst\" />\n    <timestamp>1797658848</timestamp>\n    <size>16320049</size>\n    <open-size>198824142</open-size>\n  </data>\n  <data type=\"filelists\">\n    <checksum type=\"sha256\">9d82d2c2aac3b29cf36ab2ce983363e5ad658c4f6269f4cf1ae8c672360349da</checksum>\n    <open-checksum type=\"sha256\">e157d190b5545cbf3581624a916593ab355dbdfb3acd6d8be2f5da368f9320f7</open-checksum>\n    <location href=\"repodata/9d82d2c2aac3b29cf36ab2ce983363e5ad658c4f6269f4cf1ae8c672360349da-filelists.xml.zst\" />\n    <timestamp>1797658848</timestamp>\n    <size>48186149</size>\n    <open-size>863979940</open-size>\n  </data>\n  <data type=\"group\">\n    <checksum type=\"sha256\">b60c0abe571eca1727f96449583c8e801bc06b9571e74edc8ac821d072e11df0</checksum>\n    <location href=\"repodata/b60c0abe571eca1727f96449583c8e801bc06b9571e74edc8ac821d072e11df0-comps-Everything.x86_64.xml.zst\" />\n    <timestamp>1797658641</timestamp>\n    <size>290197</size>\n  </data>\n  </repomd>"
+      "repodata/repomd.xml": "<?xml version='1.0' encoding='utf-8'?>\n<repomd xmlns=\"http://linux.duke.edu/metadata/repo\">\n  <revision>1797831552</revision>\n  <data type=\"primary\">\n    <checksum type=\"sha256\">05a4ac7ba88784012fbb501e31d556981aae77a1bb94611ace59d2e851ddf2e9</checksum>\n    <open-checksum type=\"sha256\">632c50b54d4916f8621e4ac768219cae2b287f2abc60ce9a5acbe8475e109f60</open-checksum>\n    <location href=\"repodata/05a4ac7ba88784012fbb501e31d556981aae77a1bb94611ace59d2e851ddf2e9-primary.xml.zst\" />\n    <timestamp>1797831534</timestamp>\n    <size>16333097</size>\n    <open-size>198968295</open-size>\n  </data>\n  <data type=\"filelists\">\n    <checksum type=\"sha256\">e4151920ac2498919fa0da983e6d6b42b5d56b9cfbc297d49e10ccaab8115352</checksum>\n    <open-checksum type=\"sha256\">466cdb5417d30aacd87b3a71f08cb423710cfdacfae35b3f3f6e5429ccd490c9</open-checksum>\n    <location href=\"repodata/e4151920ac2498919fa0da983e6d6b42b5d56b9cfbc297d49e10ccaab8115352-filelists.xml.zst\" />\n    <timestamp>1797831534</timestamp>\n    <size>48187275</size>\n    <open-size>863925086</open-size>\n  </data>\n  <data type=\"group\">\n    <checksum type=\"sha256\">b60c0abe571eca1727f96449583c8e801bc06b9571e74edc8ac821d072e11df0</checksum>\n    <location href=\"repodata/b60c0abe571eca1727f96449583c8e801bc06b9571e74edc8ac821d072e11df0-comps-Everything.x86_64.xml.zst\" />\n    <timestamp>1797831350</timestamp>\n    <size>290197</size>\n  </data>\n  </repomd>"
     }
   }
 }

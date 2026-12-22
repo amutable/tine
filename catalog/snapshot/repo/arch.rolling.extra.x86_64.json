@@ -3,9 +3,9 @@
     "files": [
       {
         "out": "extra.db",
-        "sha256": "6367c9b6f7e0744cc3dc37cb9199d5fad2b1d5c8d76d4cd23075bacf85e449c3",
-        "size": 9143003,
-        "url": "https://archive.archlinux.org/repos/2026/12/19/extra/os/x86_64/extra.db"
+        "sha256": "533547a7c565b742d5dcee979e3b1bfb7568ba4d786874ebd7b0c455e28320b3",
+        "size": 9167363,
+        "url": "https://archive.archlinux.org/repos/2026/12/22/extra/os/x86_64/extra.db"
       }
     ],
     "inline": {}

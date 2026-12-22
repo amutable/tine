@@ -1,12 +1,12 @@
 {
   "arch.rolling": {
-    "snapshot": "2026/12/19"
+    "snapshot": "2026/12/22"
   },
   "debian.testing": {
-    "snapshot": "20261220T023645Z"
+    "snapshot": "20261222T083242Z"
   },
   "fedora.rawhide": {
-    "snapshot": "Fedora-Rawhide-20261219.n.0"
+    "snapshot": "Fedora-Rawhide-20261221.n.0"
   },
   "go.releases": {
     "versions": [
