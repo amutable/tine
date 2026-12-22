@@ -95,20 +95,29 @@ def _check_name(name: str, family: str, version: str) -> None:
 # Fedora's koji, which keeps the composes of each version in a directory of that name.
 _KOJI_COMPOSES = "https://kojipkgs.fedoraproject.org/compose"
 
-def _koji_pin(group: str, koji_compose: str) -> RepositoryPin:
+def _koji_pin(group: str, koji_compose: str, proxy: str | None) -> RepositoryPin:
     """Pin the Everything repository of the compose in `koji_compose` that pins.json names under `group`.
 
     The compose ID must be `<series>-<YYYYMMDD>[.<type>].<respin>`. Keep that in sync with
     `_KOJI_COMPOSE_ID` in tools/catalog.py, which advances it.
+
+    koji deletes a compose after two weeks, so `proxy` can name a distro-snapshot cache, which serves
+    and keeps https://<host>/<path> as <proxy>/<host>/<path>. Builds and locks then fetch from the
+    proxy, while refresh-catalog --advance still asks koji, as the proxy refuses the files that change.
     """
+    if proxy != None and not koji_compose.startswith("https://"):
+        fail("fedora.release takes a proxy only for an https:// koji_compose: {}".format(group))
     compose = pinned_snapshot(group)
     series, _, stamp = compose.rpartition("-")
     date, _, rest = stamp.partition(".")
     respin = rest.rpartition(".")[2]
     if not series or len(date) != 8 or not date.isdigit() or not respin.isdigit():
         fail("catalog//:pins.json pins {} to {!r}, which is not a koji compose ID".format(group, compose))
+    tree = "{}/{}/compose/Everything/{}/os/".format(koji_compose.rstrip("/"), compose, BASEARCH)
+    if proxy != None:
+        tree = proxy.rstrip("/") + "/" + tree.removeprefix("https://")
     return RepositoryPin(
-        baseurl = "{}/{}/compose/Everything/{}/os/".format(koji_compose.rstrip("/"), compose, BASEARCH),
+        baseurl = tree,
         group = group,
         metadata = {"koji.mirror": koji_compose, "koji.snapshot": compose},
     )
@@ -121,6 +130,7 @@ def _release(
     baseurl: str | None = None,
     rpmrepo_mirror: str | None = None,
     koji_compose: str | None = None,
+    proxy: str | None = None,
     package_set_overrides: dict[str, list[str]] = {},
     additional_repositories: list[str] = [],
     repository_priorities: dict[str, int] = {},
@@ -135,8 +145,9 @@ def _release(
     The release is pinned to the Everything repository of a dated compose in the koji directory
     `koji_compose`, by default Fedora's directory of `version`, such as
     https://kojipkgs.fedoraproject.org/compose/rawhide. A released version's directory only holds its
-    final compose; a branched one's nightly composes are in .../compose/branched. A `baseurl` instead
-    takes that repository unpinned.
+    final compose; a branched one's nightly composes are in .../compose/branched. The repository is
+    fetched through the distro-snapshot `proxy` if given. A `baseurl` instead takes that repository
+    unpinned.
     """
     _check_name(name, "fedora", version)
     pin = None
@@ -147,7 +158,9 @@ def _release(
             fail("fedora.release: catalog//:pins.json pins {}, but it takes a baseurl".format(name))
     elif rpmrepo_mirror == None or koji_compose != None:
         # With both, rpm_remote_repository refuses the pin next to rpmrepo_mirror.
-        pin = _koji_pin(pin_key(name), koji_compose or "{}/{}".format(_KOJI_COMPOSES, version))
+        pin = _koji_pin(pin_key(name), koji_compose or "{}/{}".format(_KOJI_COMPOSES, version), proxy)
+    if proxy != None and pin == None:
+        fail("fedora.release takes a proxy only for a koji compose: {}".format(name))
 
     rpm_remote_repository(
         name = name + ".repository",

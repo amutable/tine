@@ -786,9 +786,12 @@ The default catalog declares Fedora Rawhide from the `fedora.release()` bundle, 
 release's root box. Another Fedora release gets a root box of its own. A release is pinned to a dated compose
 in `koji_compose`, by default Fedora's koji directory of its version: it reads a compose ID from `pins.json`,
 records it in `koji.*` metadata and advances to the newest compose of the same series and type in the
-directory's index whose `STATUS` says it finished. A `baseurl` takes a repository unpinned instead. The
-default catalog offers no CentOS Stream release: nothing publishes immutable CentOS Stream composes, so its
-pinned metadata stops resolving the moment the mirror advances, which is not a repository this can pin.
+directory's index whose `STATUS` says it finished. koji deletes composes after two weeks, so `proxy` can name
+a distro-snapshot cache, which serves `https://<host>/<path>` as `<proxy>/<host>/<path>` and keeps every file
+it served: the repository then fetches from there, and the advance still asks koji. A `baseurl` takes a
+repository unpinned instead. The default catalog offers no CentOS Stream release: nothing publishes immutable
+CentOS Stream composes, so its pinned metadata stops resolving the moment the mirror advances, which is not a
+repository this can pin.
 
 #### Import and build flow
 
