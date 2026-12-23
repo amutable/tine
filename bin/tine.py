@@ -2041,6 +2041,12 @@ def glob_literal(value: str) -> str:
     return "".join("\\" + char if char in "\\*?{[" else char for char in value)
 
 
+def buildfile_names(config: dict[str, dict[str, str]]) -> list[str]:
+    """Return the build file names that Buck reads in the cell, from `[buildfile] name`."""
+    names = [name.strip() for name in config.get("buildfile", {}).get("name", "").split(",")]
+    return [name for name in names if name] or ["BUCK"]
+
+
 def collect_project_ignores(
     root: Path,
     config: dict[str, dict[str, str]],
@@ -2049,7 +2055,7 @@ def collect_project_ignores(
 ) -> list[str]:
     """The project ignores, including Git-ignored paths and mounted checkouts' build files.
 
-    glob() stops at an upstream BUCK file before applying its exclusions. Buck applies project
+    glob() stops at an upstream build file before applying its exclusions. Buck applies project
     ignores earlier, so ignoring those build files lets the owning package's glob traverse the
     checkout. Resolve checkout-local ignores through Git so generated trees are hidden before Buck tries
     to read names it cannot represent.
@@ -2062,11 +2068,14 @@ def collect_project_ignores(
     patterns = [entry.strip() for entry in config.get("project", {}).get(PROJECT_IGNORE, "").split(",")]
     # Git's ignored-path listing does not include VCS metadata.
     patterns = [entry for entry in patterns if entry] + list(VCS_IGNORES)
+    names = buildfile_names(config)
     # Local build definitions may be kept out of Git. Exempt them in Git's query, as --directory can
     # otherwise collapse a directory containing only ignored build files before we see its contents.
     patterns += [
         glob_literal(path)
-        for path in git_ignored_paths(root, gitdir=gitdirs.get(root), excludes=("!BUCK", "!BUCK.v2"))
+        for path in git_ignored_paths(
+            root, gitdir=gitdirs.get(root), excludes=tuple(f"!{name}" for name in names)
+        )
     ]
 
     cell_roots = [Path(value) for value in cells_of(config).values()]
@@ -2077,7 +2086,7 @@ def collect_project_ignores(
         if any(cell == target_path or cell.is_relative_to(target_path) for cell in cell_roots):
             continue
         literal = glob_literal(target)
-        patterns += [f"{literal}/{name}" for name in ("BUCK", "**/BUCK")]
+        patterns += [f"{literal}/{prefix}{glob_literal(name)}" for name in names for prefix in ("", "**/")]
         patterns += [
             f"{literal}/{glob_literal(path)}"
             for path in git_ignored_paths(root / target, gitdir=gitdirs.get(root / target))

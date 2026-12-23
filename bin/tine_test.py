@@ -2379,7 +2379,7 @@ class TestBuckCommand(unittest.TestCase):
         self.enterContext(unittest.mock.patch.object(tine, "COMMAND_PATH", wrapper_command(checkout)))
         git("init", "--quiet", "--initial-branch=main", cwd=checkout)
         (self.root / ".buckconfig").write_text("[cells]\nroot = .\ntine = vendor/tine\n")
-        (checkout / ".buckconfig").write_text("[cells]\ntine = .\n")
+        (checkout / ".buckconfig").write_text("[cells]\ntine = .\n\n[buildfile]\nname = BUCK.v2, BUCK\n")
         (checkout / ".gitignore").write_text("*.generated\n!kept.generated\nBUCK\nBUCK.v2\n")
         (checkout / "ignored.generated").touch()
         (checkout / "kept.generated").touch()
@@ -4346,12 +4346,10 @@ class TestProjectIgnores(unittest.TestCase):
         for ignore_file in (".gitignore", ".git/info/exclude"):
             with self.subTest(ignore_file=ignore_file):
                 self.root = self.checkout()
-                (self.root / ignore_file).write_text("BUCK\nBUCK.v2\n*.generated\n/output\n")
+                (self.root / ignore_file).write_text("BUCK\n*.generated\n/output\n")
                 for relative in (
                     "BUCK",
-                    "BUCK.v2",
                     "nested/BUCK",
-                    "nested/BUCK.v2",
                     "ignored.generated",
                     "output/BUCK",
                 ):
@@ -4365,6 +4363,30 @@ class TestProjectIgnores(unittest.TestCase):
                         if mounts:
                             expected += ["packages/project/BUCK", "packages/project/**/BUCK"]
                         self.assertEqual(self.ignores({"cells": {"root": "."}}, mounts), expected)
+
+    def test_configured_build_file_names_replace_buck(self) -> None:
+        # When a cell sets `[buildfile] name`, Buck reads only build files with the listed names.
+        # Git-ignored files with those names must stay visible to Buck. Files with those names in a mounted
+        # checkout must be ignored. Buck doesn't read a BUCK file in such a cell, so a Git-ignored BUCK
+        # file is ignored like any other path. Set the names to TINE and BUCK.v2, list BUCK, BUCK.v2 and
+        # TINE in .gitignore, and check the ignores with and without a mount.
+        self.root = self.checkout()
+        (self.root / ".gitignore").write_text("BUCK\nBUCK.v2\nTINE\n")
+        for name in ("BUCK", "BUCK.v2", "TINE"):
+            (self.root / name).touch()
+        config = {"buildfile": {"name": "TINE, BUCK.v2"}}
+
+        for mounts in ([], ["packages/project"]):
+            with self.subTest(mounts=mounts):
+                expected = [*tine.VCS_IGNORES, "BUCK"]
+                if mounts:
+                    expected += [
+                        "packages/project/TINE",
+                        "packages/project/**/TINE",
+                        "packages/project/BUCK.v2",
+                        "packages/project/**/BUCK.v2",
+                    ]
+                self.assertEqual(self.ignores(config, mounts), expected)
 
     def test_project_ignores_can_hide_build_files(self) -> None:
         self.assertEqual(
