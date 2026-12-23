@@ -105,6 +105,21 @@ defaults. Each ordinary `tine buck` command regenerates that file from the selec
 a mounted override. Put persistent project settings in `[buckconfig.*]` tables in `tine.toml`; direct
 edits to the generated `.buckconfig` are overwritten.
 
+### Naming build files other than `BUCK`
+
+By default, Buck reads build files named `BUCK`. If another Buck setup adds its own `BUCK` files to the
+project, for example in a downstream copy, give the project's build files another name in `tine.toml` and
+rename them:
+
+```toml
+[buckconfig.buildfile]
+name = "TINE"
+```
+
+Buck then reads only `TINE` files in the project and treats `BUCK` files as ordinary source files. The
+setting applies to the project's cell only, so the build files of the tine cell keep their name. Buck has
+no setting for the name of `PACKAGE` files, so they keep their name too.
+
 ### Pinning tine without a submodule
 
 `init --bootstrap` pins the commit of the tine checkout it runs from in the project's `tine.lock.json`,
