@@ -199,11 +199,14 @@ class TestContentAddressableStorage(ShimCase):
         """A batch answers per digest, so one missing blob must not fail the whole call."""
         known = self.upload(b"here")[0]
         unknown = reapi.Digest.for_bytes(b"not uploaded")
-        response = self.batch_read(reapi.BatchReadBlobsRequest(digests=[known, unknown]))
+        with self.assertLogs("shim", "ERROR") as logged:
+            response = self.batch_read(reapi.BatchReadBlobsRequest(digests=[known, unknown]))
         self.assertEqual(
             [one.status.code for one in response.blobs if one.status],
             [reapi.OK, reapi.NOT_FOUND],
         )
+        self.assertIn("requested 2 blobs from earlier cache hits, but 1 are neither", logged.output[0])
+        self.assertIn(f"First missing blob: {unknown}", logged.output[0])
 
     def test_find_missing_reports_only_what_is_missing(self) -> None:
         present = self.upload(b"present")[0]
