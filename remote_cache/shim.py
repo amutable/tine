@@ -22,7 +22,7 @@ import threading
 import time
 import urllib.error
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from concurrent import futures
 from contextlib import ExitStack, closing
 from dataclasses import dataclass
@@ -576,6 +576,25 @@ class ActionCache:
         )
 
 
+def log_expired(missing: Sequence[reapi.Digest | None], requested: int) -> None:
+    """Log that Buck2 asked for `requested` blobs, but the shim can't deliver the `missing` ones.
+
+    Buck2 learns about a blob from a cache hit, and the shim only reports a hit when it has all of its
+    blobs. But Buck2 may read them much later, even in another build. If the store has evicted a blob by
+    then, the shim fetches its bundle from the bucket again. When that fails too, Buck2 fails the build.
+
+    This is a single line per request, because one lost bundle can contain thousands of blobs.
+    """
+    log.error(
+        "Buck2 requested %d blobs from earlier cache hits, but %d are neither in the local store nor "
+        'available from the bucket. Buck2 reports this as "expired in the RE CAS", and `tine buck clean` '
+        "recovers. First missing blob: %s",
+        requested,
+        len(missing),
+        missing[0],
+    )
+
+
 class ContentAddressableStorage:
     def __init__(self, local: Local, accepting: bool) -> None:
         self.local = local
@@ -592,7 +611,7 @@ class ContentAddressableStorage:
             abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(error))
         answers = zip(digests, present, strict=True)
         missing = [digest for digest, found in answers if not found]
-        log.info("find missing: %d of %d", len(missing), len(digests))
+        log.debug("find missing: %d of %d", len(missing), len(digests))
         return reapi.FindMissingBlobsResponse(missing_blob_digests=missing)
 
     def batch_update(
@@ -618,7 +637,7 @@ class ContentAddressableStorage:
                     status = reapi.Status(code=reapi.INVALID_ARGUMENT, message=str(error))
             answers.append(reapi.Blob(digest=entry.digest, status=status))
         self.store.put_blobs(good)
-        log.info("batch put: %d blobs", len(answers))
+        log.debug("batch put: %d blobs", len(answers))
         return reapi.BatchUpdateBlobsResponse(blobs=answers)
 
     def batch_read(
@@ -632,8 +651,11 @@ class ContentAddressableStorage:
             except ValueError as error:
                 data, status = None, reapi.Status(code=reapi.INVALID_ARGUMENT, message=str(error))
             answers.append(reapi.Blob(digest=digest, data=data or b"", status=status))
-        found = sum(1 for one in answers if one.status and one.status.code == reapi.OK)
-        log.info("batch read: %d of %d", found, len(answers))
+        missing = [one.digest for one in answers if one.status and one.status.code != reapi.OK]
+        if missing:
+            log_expired(missing, len(answers))
+        else:
+            log.debug("batch read: %d blobs", len(answers))
         return reapi.BatchReadBlobsResponse(blobs=answers)
 
 
@@ -669,11 +691,11 @@ class ByteStream:
             abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(error))
         data = self.local.blob(digest)
         if data is None:
-            log.info("read miss %s", digest)
+            log_expired([digest], 1)
             abort(context, grpc.StatusCode.NOT_FOUND, "no such blob")
         end = len(data) if not request.read_limit else request.read_offset + request.read_limit
         window = data[request.read_offset : end]
-        log.info("read %s, %d bytes", digest, len(window))
+        log.debug("read %s, %d bytes", digest, len(window))
         for start in range(0, len(window), CHUNK_SIZE) or [0]:
             yield reapi.ReadResponse(data=window[start : start + CHUNK_SIZE])
 
@@ -706,7 +728,7 @@ class ByteStream:
         except ValueError as error:
             log.error("write %s: %s", digest, error)
             abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(error))
-        log.info("write %s, %d bytes", digest, len(data))
+        log.debug("write %s, %d bytes", digest, len(data))
         return reapi.WriteResponse(committed_size=len(data))
 
     def query_write_status(self, request: reapi.Empty, context: grpc.ServicerContext) -> reapi.Empty:
