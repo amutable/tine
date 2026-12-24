@@ -21,6 +21,9 @@ SPDX-License-Identifier: MPL-2.0
   `reuse` and fails on a file with neither.
 - Line break documents and plans at 109 columns.
 - Comments explain *why*, not *what*; say each thing once.
+- Breaking changes are expected. Don't add compatibility code, deprecation paths or migrations for an
+  older tine, its targets, files or command line unless the task asks for them. A project that bumps tine
+  adapts by hand.
 
 ## Layout
 
