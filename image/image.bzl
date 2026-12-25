@@ -569,7 +569,7 @@ def _declare_pkgdb(
         layers = layers,
         spec = {"out": out.as_output()},
     )
-    ctx.actions.run(cmd, category = "image_pkgdb", identifier = identifier or "pkgdb")
+    ctx.actions.run(cmd, category = "image_pkgdb", identifier = identifier or "pkgdb", allow_cache_upload = False)
     return out
 
 def _declare_manifest(
@@ -592,7 +592,7 @@ def _declare_manifest(
         layers = layers,
         spec = {"out": out.as_output()},
     )
-    ctx.actions.run(cmd, category = "image_manifest", identifier = identifier or "manifest")
+    ctx.actions.run(cmd, category = "image_manifest", identifier = identifier or "manifest", allow_cache_upload = False)
     return out
 
 def _declare_sbom(
@@ -622,7 +622,7 @@ def _declare_sbom(
             "syft": specs.executable(tools.syft),
         },
     )
-    ctx.actions.run(cmd, category = "image_sbom", identifier = identifier or "sbom")
+    ctx.actions.run(cmd, category = "image_sbom", identifier = identifier or "sbom", allow_cache_upload = False)
 
     # One syft run emits both formats; selecting either format still executes the shared action.
     return ImageSbomInfo(cyclonedx = cdx, spdx = spdx)

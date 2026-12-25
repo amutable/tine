@@ -499,7 +499,7 @@ def declare_ddi(
         ),
         category = "ddi_split" if split else "ddi",
         identifier = identifier or "ddi",
-        **external_signing_execution(signing_access),
+        **(external_signing_execution(signing_access) | {"allow_cache_upload": False}),
     )
     return DdiOutput(info = info, outputs = outputs, sub_targets = sub_targets)
 
@@ -582,5 +582,5 @@ def declare_disk_conversion(
             },
         ),
     )
-    ctx.actions.run(cmd, category = "disk_convert", identifier = format)
+    ctx.actions.run(cmd, category = "disk_convert", identifier = format, allow_cache_upload = False)
     return DiskConversionInfo(format = format, image = out)

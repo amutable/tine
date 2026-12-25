@@ -89,6 +89,7 @@ def _ddi_preloaded_disk_impl(ctx: AnalysisContext) -> list[Provider]:
             ),
             category = "preload",
             identifier = format,
+            allow_cache_upload = False,
         )
         disks[format] = out
 
