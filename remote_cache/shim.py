@@ -964,10 +964,15 @@ def build_server(
         grpc.server(
             futures.ThreadPoolExecutor(max_workers=workers),
             interceptors=interceptors or None,
-            # Buck2 keeps pinging while it waits for a slow lookup. By default, gRPC drops the
-            # connection after more than two pings less than five minutes apart with nothing sent
-            # back in between (grpc's doc/keepalive.md). 0 tolerates any number of them.
-            options=[("grpc.http2.max_ping_strikes", 0)],
+            options=[
+                # MAX_BATCH_SIZE counts only the blobs, and the digest of each blob comes on top. With many
+                # small blobs, that exceeds gRPC's default of 4 MiB.
+                ("grpc.max_receive_message_length", 64 << 20),
+                # Buck2 keeps pinging while it waits for a slow lookup. By default, gRPC drops the
+                # connection after more than two pings less than five minutes apart with nothing sent
+                # back in between (grpc's doc/keepalive.md). 0 tolerates any number of them.
+                ("grpc.http2.max_ping_strikes", 0),
+            ],
         ),
     )
     server.add_generic_rpc_handlers(handlers(Local(store, bucket, counts), signer, verifier))
