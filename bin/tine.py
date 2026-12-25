@@ -2290,13 +2290,15 @@ def cache_status_command(root: Path, arguments: list[str]) -> None:
     """Report on the shim serving this project's shared build cache."""
     import argparse
 
-    argparse.ArgumentParser(prog="tine cache-status", description=VERBS["cache-status"]).parse_args(
-        arguments
-    )
+    parser = argparse.ArgumentParser(prog="tine cache-status", description=VERBS["cache-status"])
+    parser.add_argument("--log", action="store_true", help="also print the shim's log")
+    args = parser.parse_args(arguments)
     configured = cache_shim.settings(project_settings(root), root, SETTINGS)
     if configured is None:
         fail(f"no [{cache_shim.SECTION}] in {SETTINGS} configures a shared cache")
     cache_shim.status(configured)
+    if args.log:
+        cache_shim.print_log(configured)
 
 
 def bootstrap_command(root: Path) -> Path | None:

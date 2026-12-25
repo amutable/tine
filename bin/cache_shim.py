@@ -412,6 +412,11 @@ def unexport() -> None:
     os.environ.pop(TOKEN_ENV, None)
 
 
+def print_log(cache: CacheSettings) -> None:
+    path = log_path(cache)
+    print(path.read_text(errors="replace") if path.exists() else "no shim has logged anything yet")
+
+
 def status(cache: CacheSettings) -> None:
     """Report what serves this cache, and what it has been doing."""
     print(f"store     {cache.dir}")
