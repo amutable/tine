@@ -11,7 +11,8 @@ and that a result one build published is a hit for a machine holding nothing but
 stands up a SeaweedFS bucket, points a `tine.local.toml` at it, builds the examples cold as a
 builder, then cleans, stops the shim, drops its store, and builds again as a reader.
 
-One example per supported component type (see SERVED), each checked through `what-ran`.
+One example per supported component type (see SERVED), each checked through `what-ran`. The warm build must
+also get by without the inputs that only these results needed (see SKIPPED).
 
 Runs in a dedicated isolation dir, to avoid messing up the developer's own build state.
 """
@@ -42,6 +43,11 @@ SERVED = {
     "tine//examples/image-go-project:nodeps": ("go_build",),
     "tine//examples/image-rust-project:hello": ("cargo_build",),
     "tine//examples/package/rpm:hello-tree": ("rpmbuild",),
+}
+# Inputs of SERVED that nothing else needs, so a warm build must neither run nor download them.
+SKIPPED = {
+    "tine//cargo:build.box": ("box",),
+    "tine//go:build.box": ("box",),
 }
 # `<target> (<configuration>) (<category>)`, as `what-ran` names an action.
 ACTION = re.compile(r"(?P<target>\S+) \(\S+\) \((?P<category>\w+)\)")
@@ -162,17 +168,29 @@ class RoundTrip:
                 found[(action["target"], action["category"])] = cast(str, record["reproducer"]["executor"])
         return found
 
-    def check_served(self, expected: str) -> None:
-        """Fail unless every action of SERVED came from `expected` in the last build."""
+    def check_ran(self, actions: Mapping[str, tuple[str, ...]], expected: str) -> None:
+        """Fail unless every one of `actions` came from `expected` in the last build."""
         ran = self.executors()
         wrong = [
             f"{target} ({category}) from {ran.get((target, category), 'nowhere')}"
-            for target, categories in SERVED.items()
+            for target, categories in actions.items()
             for category in categories
             if ran.get((target, category)) != expected
         ]
         if wrong:
             fail(f"expected {expected} for each of: {', '.join(wrong)}")
+
+    def check_skipped(self) -> None:
+        """Fail if the last build ran or downloaded any action of SKIPPED."""
+        ran = self.executors()
+        needless = [
+            f"{target} ({category}) from {ran[target, category]}"
+            for target, categories in SKIPPED.items()
+            for category in categories
+            if (target, category) in ran
+        ]
+        if needless:
+            fail(f"the build should not have needed: {', '.join(needless)}")
 
     def report(self) -> None:
         """Print the shim's counters and fail on the ones a healthy round trip never touches."""
@@ -227,7 +245,9 @@ def main() -> None:
 
         print("=== cold build: nothing in the bucket", file=sys.stderr)
         run.build()
-        run.check_served("Local")
+        run.check_ran(SERVED, "Local")
+        # check_skipped() would not notice a misspelled target.
+        run.check_ran(SKIPPED, "Local")
         run.check_uploads(True)
         run.report()
 
@@ -237,7 +257,8 @@ def main() -> None:
         shutil.rmtree(run.cache.dir)
         run.settle(run.reader)
         run.build()
-        run.check_served("Cache")
+        run.check_ran(SERVED, "Cache")
+        run.check_skipped()
         run.check_uploads(False)
         run.report()
         print("=== every result named in SERVED came back out of the bucket", file=sys.stderr)

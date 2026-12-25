@@ -114,7 +114,8 @@ to host phishing pages. That is the one thing bucket write access buys that is n
 
 Whether the bucket is public is the deployment's choice. A cached result is the bytes anyone gets by
 building the repository locally and contains the pieces of a built image, so the bucket should be private
-exactly if the repository and its published images are both private.
+exactly if the repository and its published images are both private. Even for most outputs that are not
+cached, the bucket contains the file names and digests.
 
 A public bucket needs only a base URL on the read side (developer machines). Private buckets with read
 tokens are not supported yet.

@@ -1761,6 +1761,15 @@ cache. The actions that make the final artifacts of an image set `allow_cache_up
 nearly every build anyway, so even uploading their digests is a waste. Image layers leave it unset, because
 the cached package solve of the next layer has them as inputs.
 
+To look up an action, Buck needs the digests of its inputs, and normally builds the inputs to get them. The
+`digests_only_cache` setting in `.buckconfig` avoids that: a builder also publishes just the output digests
+of actions whose results are not worth uploading. With a cached `cargo_build`, another machine then neither
+builds nor downloads the cargo box. Per action, `allow_cache_upload` means:
+
+- `True`: upload the result. The shim downloads all of it on a hit, even if Buck only needs the digests.
+- unset: upload only the output digests.
+- `False`: upload nothing.
+
 **An action only hits if every action above it is cached or byte-reproducible.** Adding an expensive
 action to the list buys nothing while something upstream of it produces different bytes each run.
 
