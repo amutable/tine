@@ -348,6 +348,16 @@ class TestLifecycle(SocketCase):
             with self.assertRaisesRegex(SystemExit, "has not served .* after 0.5s"):
                 cache_shim.start(self.cache, self.fake("time.sleep(60)"))
 
+    def test_log_after_shim_crash(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            cache_shim.print_log(self.cache)
+        self.assertIn("no shim has logged", out.getvalue())
+        with self.assertRaises(SystemExit):
+            cache_shim.start(self.cache, self.fake('sys.exit("boom")'))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            cache_shim.print_log(self.cache)
+        self.assertIn("boom", out.getvalue())
+
     def test_status_says_what_serves(self) -> None:
         with contextlib.redirect_stdout(io.StringIO()) as out:
             cache_shim.status(self.cache)

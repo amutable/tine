@@ -140,7 +140,7 @@ whose bundle has since left the bucket; `tine buck clean` recovers.
 Buck2 reports every kind of failure as a cache miss, and a failed upload as a warning it then ignores. So a
 reader with the wrong authority, a bucket gone private and a builder whose uploads fail all look like a
 slow build. The shim logs each event with its reason, and counts them by kind; `tine cache-status` prints
-the counters of the shim serving the store, with its address, bucket and trust.
+the counters of the shim serving the store, with its address, bucket and trust. `--log` adds the shim's log.
 
 When a build is slower than it should be, read the counters of the machine's shim first:
 
