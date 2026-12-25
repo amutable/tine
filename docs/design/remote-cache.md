@@ -317,6 +317,10 @@ never asked whether an output exists.
 `get_capabilities` is not optional: the client queries it unless a project says otherwise, and reads back
 the batch size limit and the compressor list.
 
+With [`digests_only_cache`](architecture.md#reproducibility-and-caching), Buck2 also uploads results which
+only contain output digests and directory listings. It stores them under an action digest of their own. The
+shim handles and signs them like any other result.
+
 Two things about Buck2 that are easy to lose a day to:
 
 - **`-c buck2_re_client.address=...` is ignored.** The address only reaches Buck2 through a config *file*
