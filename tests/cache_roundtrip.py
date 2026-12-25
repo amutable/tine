@@ -47,6 +47,7 @@ SERVED = {
 # Inputs of SERVED that nothing else needs, so a warm build must neither run nor download them.
 SKIPPED = {
     "tine//cargo:build.box": ("box",),
+    "tine//examples/image-rust-project:hello": ("cargo_vendor",),
     "tine//go:build.box": ("box",),
 }
 # `<target> (<configuration>) (<category>)`, as `what-ran` names an action.
