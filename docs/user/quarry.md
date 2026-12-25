@@ -38,7 +38,7 @@ quarry.release(
   its verity partitions, `extension` every extension. It defaults to `["disk/raw"]`, as the sparse raw
   disk is not meant to be published to HTTP (only a disk's `[qcow2]` and `[raw.zst]` subtargets are).
 - `hardhat` is the hardhat binary buck target that writes the TUF targets. Defaults to
-  `tine//quarry:hardhat` from the quarry commit that `tine.lock.json` pins. A project that also
+  `tine//quarry:hardhat` from the quarry commit that `tine.pins.json` pins. A project that also
   builds quarry for its images can pass its own, so that one quarry version writes and reads its
   releases.
 

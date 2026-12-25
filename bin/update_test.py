@@ -27,7 +27,7 @@ import update
 
 
 def everything(path: Path) -> list[str]:
-    """Return the name of every pin in the tine.lock.json at `path`."""
+    """Return the name of every pin in the tine.pins.json at `path`."""
     return list(json.loads(path.read_text()))
 
 
@@ -240,7 +240,7 @@ class ReleasePin(unittest.TestCase):
         self.root = Path(directory.name)
         self.ty_config = self.root / "ty.toml"
         self.ty_config.write_text('[environment]\npython-version = "3.14"\n')
-        self.data = self.root / "tine.lock.json"
+        self.data = self.root / "tine.pins.json"
 
     @staticmethod
     def asset(name: str, size: int = 1) -> dict[str, object]:
@@ -409,7 +409,7 @@ class UrlPin(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.data = Path(directory.name) / "tine.lock.json"
+        self.data = Path(directory.name) / "tine.pins.json"
         self.downloads: list[str] = []
 
     def download(self, url: str) -> tuple[str, int]:
@@ -558,7 +558,7 @@ class SignedUrlPin(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.data = self.root / "tine.lock.json"
+        self.data = self.root / "tine.pins.json"
         (self.root / "keys").mkdir()
         (self.root / "keys" / "release.asc").write_text("a key\n")
         self.index = "v1.0/ v2.0/"

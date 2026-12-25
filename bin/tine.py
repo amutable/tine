@@ -81,7 +81,7 @@ TAG_PREFIXES = "version-tag-prefixes"
 TAG_PREFIX_PATTERN = re.compile(r"[a-zA-Z0-9_-]+")
 VCS_IGNORES = ("**/.git", "**/.jj", "**/.hg", "**/.svn")
 
-PINS = "tine.lock.json"
+PINS = "tine.pins.json"
 BOOTSTRAP_SOURCE = "bin/bootstrap.py"
 # Every version of `bin/bootstrap.py` contains this line. A `bin/tine` without it is a command of the
 # project's own, which `tine update` leaves alone.
@@ -1774,7 +1774,7 @@ def origin_pin(checkout: Path) -> dict[str, str]:
 
 
 def write_bootstrap(directory: Path, source: Path) -> None:
-    """Write `bin/tine` into the project, and pin tine in `tine.lock.json` if it is not pinned yet."""
+    """Write `bin/tine` into the project, and pin tine in `tine.pins.json` if it is not pinned yet."""
     import json
 
     pins = directory / PINS
@@ -2446,7 +2446,7 @@ def select_pins(
         fail(f"[{UPDATE}.groups] names a group like the pin {', '.join(clash)} in {PINS}")
     keywords = ("tools", "catalog")
     grouped = [member for members in groups.values() for member in members]
-    # tine reads only the pins of tine.lock.json. Every other name in a group is a catalog pin.
+    # tine reads only the pins of tine.pins.json. Every other name in a group is a catalog pin.
     covered = {
         "tools": [member for member in grouped if member in tools],
         "catalog": [member for member in grouped if member not in (*tools, *keywords)],
@@ -2506,7 +2506,7 @@ def pin_selection(
     import json
 
     path = config_path(root).parent / PINS
-    # A project without a tine pin, such as one that takes tine from a git submodule, has no tine.lock.json.
+    # A project without a tine pin, such as one that takes tine from a git submodule, has no tine.pins.json.
     tools = list(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else []
     selected, catalog, left = select_pins(names, excepted, update_groups(root, settings), tools, owned)
     # select_pins() takes every name that isn't a pin of PINS for a catalog pin.

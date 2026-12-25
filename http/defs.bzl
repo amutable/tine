@@ -62,7 +62,7 @@ host_python_script = rule(
 )
 
 def _download(spec: dict) -> dict[str, Select]:
-    """The `urls`, `sha256` and `size_bytes` of Buck's http rules for a tine.lock.json entry.
+    """The `urls`, `sha256` and `size_bytes` of Buck's http rules for a tine.pins.json entry.
 
     The artifact is downloaded from the GitHub release of the entry's `repository`, or from the entry's
     `url`.
@@ -80,7 +80,7 @@ def _download(spec: dict) -> dict[str, Select]:
 def http_pinned_file(name: str, spec: dict, executable: bool = False, visibility: list[str] | None = None) -> None:
     """Pin a file for each supported CPU, downloaded and sha256-verified by Buck.
 
-    `spec` is a tine.lock.json entry: a `release`, and per-CPU `artifact`, `sha256` and `size`. The
+    `spec` is a tine.pins.json entry: a `release`, and per-CPU `artifact`, `sha256` and `size`. The
     target's output is the download, named `name`.
     """
     http_file(name = name, executable = executable, visibility = visibility, **_download(spec))

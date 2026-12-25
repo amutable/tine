@@ -122,13 +122,13 @@ no setting for the name of `PACKAGE` files, so they keep their name too.
 
 ### Pinning tine without a submodule
 
-`init --bootstrap` pins the commit of the tine checkout it runs from in the project's `tine.lock.json`,
+`init --bootstrap` pins the commit of the tine checkout it runs from in the project's `tine.pins.json`,
 and writes a `bin/tine` that the project commits. Run it in the project directory, from a checkout of tine
 outside the project. Its commit must be on the default branch of its origin, because other clones of the
 project fetch the commit from there. An SSH origin is pinned as its https URL:
 
 ```sh
-~/src/tine/bin/tine init --bootstrap   # also write tine.lock.json and bin/tine
+~/src/tine/bin/tine init --bootstrap   # also write tine.pins.json and bin/tine
 bin/tine buck build //packages/...
 ```
 
@@ -156,7 +156,7 @@ bin/tine init --bootstrap
 ```
 
 To keep tine's files out of the project root, pass `--subdir`. `init --bootstrap --subdir` writes
-`tine/tine.toml`, `tine/tine.lock.json` and `tine/bin/tine`, and `tine/bin/tine` clones the pin into
+`tine/tine.toml`, `tine/tine.pins.json` and `tine/bin/tine`, and `tine/bin/tine` clones the pin into
 `tine/tine/`. Run `tine/bin/tine` wherever this section says `bin/tine`.
 
 To switch a project that pins tine with a submodule at `tine/`, run `init --bootstrap` from the
@@ -179,7 +179,7 @@ Use `tine.local.toml` or `.buckconfig.local` for machine-local overrides, and ke
 updates only its generated block in `.buckconfig.local`, preserving text outside that block.
 
 To keep the project root clean, move `tine.toml` to a `tine/` directory in the project root. tine then reads
-`tine.local.toml` from `tine/` as well, and `tine update` updates `tine/tine.lock.json`. Paths in `tine.toml`
+`tine.local.toml` from `tine/` as well, and `tine update` updates `tine/tine.pins.json`. Paths in `tine.toml`
 stay relative to the project root. tine fails if the project has a `tine.toml` in its root and another one in
 `tine/`. Put the tine checkout in a subdirectory such as `tine/tine` in this layout. When `tine/` is the tine
 checkout itself, tine ignores the `tine.toml` in it.
@@ -228,10 +228,10 @@ toolchain = ["buck2", "ruff", "ty"]
 fedora = ["fedora.rawhide"]
 ```
 
-A group lists pins of `tine.lock.json` or of the catalog's `pins.json`. `tools` in a group means every pin of
-`tine.lock.json`, and `catalog` every pin of the catalog's `pins.json`. A pin can be in one group only. A
+A group lists pins of `tine.pins.json` or of the catalog's `pins.json`. `tools` in a group means every pin of
+`tine.pins.json`, and `catalog` every pin of the catalog's `pins.json`. A pin can be in one group only. A
 group name contains lowercase letters and digits, separated by single `-` or `_`, and can't be `other`,
-`tools`, `catalog` or the name of a pin in `tine.lock.json`. Without `[update.groups]`, the workflow opens a
+`tools`, `catalog` or the name of a pin in `tine.pins.json`. Without `[update.groups]`, the workflow opens a
 single pull request with every pin. Each group has its own label, `bot-update-<group>`, and the label of the
 remaining pins is `bot-update-other`. A group whose update fails opens an issue with its label, and the
 workflow skips only that group until you close the issue. `tine update toolchain` moves the pins of one group
@@ -259,7 +259,7 @@ bin/tine github update-workflows
 The copy skips its job in a repository with any other name, so the job that would rewrite the copy doesn't
 run either. tine's own update workflow runs only in `amutable/tine`.
 
-If `tine.lock.json` pins a private git repository by its `repository` URL, the workflow needs a token for
+If `tine.pins.json` pins a private git repository by its `repository` URL, the workflow needs a token for
 it. Create a token with read access to the contents of that one repository, and store it as a secret of the
 project's `self` environment. `tine github configure` limits that environment to the default branch, so a
 workflow on another branch can't read the token.
@@ -276,7 +276,7 @@ files, so tine refuses `[github.credentials]` in `tine.local.toml`:
 "https://github.com/acme/firmware" = "FIRMWARE_TOKEN"
 ```
 
-Write each URL as `tine.lock.json` pins it: `https://`, the host and the repository's path, without a
+Write each URL as `tine.pins.json` pins it: `https://`, the host and the repository's path, without a
 trailing `/`. tine refuses a URL with a user name, a query or `%` escapes, and a path with other characters
 than letters, digits and `.-_~`. Before its first `bin/tine` command, the copy tells git to use the token
 for every URL that starts with the repository's URL. If the job can't read the secret, that step fails and
@@ -368,7 +368,7 @@ so an image build rebuilds exactly the affected packages.
 
 ## Pinned dependencies
 
-[`tine.lock.json`](tine.lock.json) declares the supported Buck2 and every other tool tine uses
+[`tine.pins.json`](tine.pins.json) declares the supported Buck2 and every other tool tine uses
 internally. `tine update` moves those pins. tine depends on fixes in its Buck2 fork, so running
 another Buck2 is unsupported.
 
@@ -405,7 +405,7 @@ User guides:
 - [Maintaining packages](docs/user/importer.md): importing and updating packages from upstream
   distributions, local modifications, branch curation
 - [Development boxes](docs/user/box.md): pinned interactive development environments
-- [Pinning downloads](docs/user/http.md): downloading a file or tool release pinned in `tine.lock.json`
+- [Pinning downloads](docs/user/http.md): downloading a file or tool release pinned in `tine.pins.json`
 - [Signing with external keys](docs/user/signing-pkcs11.md): Secure Boot, PCR policy and verity signing
   over PKCS#11, with the keys outside the build
 - [Shared build cache](docs/user/remote-cache.md): configuring it, the keys, the bucket, and reading the

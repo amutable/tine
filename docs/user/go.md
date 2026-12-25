@@ -191,9 +191,9 @@ To build in a box of your own, pass it as `box`. Its packages need the Go toolch
 
 Set `toolchain` to build with a Go release other than the one in the box, such as an older release that a
 project requires. An upstream Go release from go.dev works as a toolchain. Pin it in the project's
-`tine.lock.json` and download it with [`http.tool()`](http.md).
+`tine.pins.json` and download it with [`http.tool()`](http.md).
 
-Add a pin for the Go version to `tine.lock.json`, without digests:
+Add a pin for the Go version to `tine.pins.json`, without digests:
 
 ```json
 {
@@ -226,7 +226,7 @@ go: updated go1.27 -> go1.27.2
 Declare the toolchain and pass it to `go.package()`:
 
 ```Starlark
-load("//:tine.lock.json", pins = "value")
+load("//:tine.pins.json", pins = "value")
 load("@tine//box:defs.bzl", "box")
 load("@tine//go:defs.bzl", "go")
 load("@tine//http:defs.bzl", "http")

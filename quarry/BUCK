@@ -7,7 +7,7 @@ Keep these out of shared boxes and aggregate targets, so that only a project tha
 release builds hardhat and its boxes.
 """
 
-load("//:tine.lock.json", _pins = "value")
+load("//:tine.pins.json", _pins = "value")
 load("//box:defs.bzl", "box")
 load("//distribution:defs.bzl", "distribution")
 load("//git:defs.bzl", "git")
