@@ -74,7 +74,7 @@ def _release_impl(ctx: AnalysisContext) -> list[Provider]:
         args.add("--exclude", selector)
     for directory in sorted(ctx.attrs.transfers):
         args.add("--transfer-dir", cmd_args(directory, ctx.attrs.transfers[directory], delimiter = "="))
-    ctx.actions.run(args, category = "quarry_targets")
+    ctx.actions.run(args, category = "quarry_targets", allow_cache_upload = False)
 
     directory = ctx.actions.declare_output("artifacts", dir = True)
     ctx.actions.dynamic_output_new(

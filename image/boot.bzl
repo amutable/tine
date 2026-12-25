@@ -185,7 +185,12 @@ def declare_uki(
             "splash": splash,
         },
     )
-    ctx.actions.run(cmd, category = "uki", identifier = identifier or "uki", **external_signing_execution(signing_access))
+    ctx.actions.run(
+        cmd,
+        category = "uki",
+        identifier = identifier or "uki",
+        **(external_signing_execution(signing_access) | {"allow_cache_upload": False}),
+    )
     return UkiInfo(
         cmdline = cmdline_file,
         initrd = initrd,

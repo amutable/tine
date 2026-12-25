@@ -74,7 +74,7 @@ def declare_image_archive(
             "out": out.as_output(),
         },
     )
-    ctx.actions.run(cmd, category = "image_" + format, identifier = identifier or format)
+    ctx.actions.run(cmd, category = "image_" + format, identifier = identifier or format, allow_cache_upload = False)
     return ImageArchiveInfo(archive = out, format = format, manifest = listing)
 
 ARCHIVE_ATTRS = {
@@ -116,7 +116,7 @@ def declare_oci_image(
             "out": out.as_output(),
         },
     )
-    ctx.actions.run(cmd, category = "image_oci", identifier = "oci")
+    ctx.actions.run(cmd, category = "image_oci", identifier = "oci", allow_cache_upload = False)
     return OciImageInfo(layout = out)
 
 OCI_ATTRS = {
@@ -150,7 +150,7 @@ def declare_image_snapshot(
             "out": out.as_output(),
         },
     )
-    ctx.actions.run(cmd, category = "image_snapshot", identifier = identifier or "snapshot")
+    ctx.actions.run(cmd, category = "image_snapshot", identifier = identifier or "snapshot", allow_cache_upload = False)
     return ImageSnapshotInfo(store = out)
 
 def image_snapshot_providers(tools: ImageToolsInfo, info: ImageSnapshotInfo) -> list[Provider]:
