@@ -3,9 +3,9 @@
     "files": [
       {
         "out": "core.db",
-        "sha256": "9ff29231367090c74096ff3847b2326fbbdb57230e9dda660afb5339106f9ccc",
-        "size": 131410,
-        "url": "https://archive.archlinux.org/repos/2026/12/19/core/os/x86_64/core.db"
+        "sha256": "0afbb43cfc04b4d676e626015756d2f7af6dc87c418e4f00c5d622859e9396c2",
+        "size": 131635,
+        "url": "https://archive.archlinux.org/repos/2026/12/26/core/os/x86_64/core.db"
       }
     ],
     "inline": {}
