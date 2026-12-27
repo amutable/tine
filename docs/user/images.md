@@ -1108,7 +1108,7 @@ project's commits, e.g. `os-appliance_1.2^14-123456abcdef_x86-64.raw.zst`.
 `image.imported_disk()` declares a base disk for preloading from a disk that was built elsewhere,
 such as a published release of an OS. `disk` is its `.raw` or `.raw.zst`, and the optional `ami` its
 `.ami.json`, which the target provides as `[ami]`, plus optionally a `virtual_size`. Pin each file in the
-project's `tine.lock.json`, and download it with [`http.file()`](http.md#declaring-a-download):
+project's `tine.pins.json`, and download it with [`http.file()`](http.md#declaring-a-download):
 
 ```json
 {
@@ -1133,7 +1133,7 @@ project's `tine.lock.json`, and download it with [`http.file()`](http.md#declari
 release, see [The pin](http.md#the-pin).
 
 ```Starlark
-load("//:tine.lock.json", pins = "value")
+load("//:tine.pins.json", pins = "value")
 load("@tine//http:defs.bzl", "http")
 
 http.file(name = "os.raw.zst", spec = pins["os-disk"])

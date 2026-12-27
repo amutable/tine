@@ -241,7 +241,7 @@ the package to the path of a pin file in its checkout:
 
 The pin file is a JSON object that maps each distro to its pin. A branch under `packages/<distro>/` uses
 the entry of its distro, so the branches of every distro can share one pin file. An entry is a JSON object
-with the string keys `repository`, `ref` and `commit`, and optionally `path`. A git pin in `tine.lock.json`
+with the string keys `repository`, `ref` and `commit`, and optionally `path`. A git pin in `tine.pins.json`
 has the same keys:
 
 ```json
@@ -259,7 +259,7 @@ has the same keys:
 }
 ```
 
-The project's `tine.lock.json` can be the pin file. `tine update` then moves the packaging commits with the
+The project's `tine.pins.json` can be the pin file. `tine update` then moves the packaging commits with the
 other pins. Use a full ref such as `refs/heads/rawhide`, because `tine update` fails on a `ref` that matches
 more than one ref of the repository.
 
@@ -271,7 +271,7 @@ tree. It has no leading or trailing `/` and no empty, `.` or `..` component.
 
 `tine update` moves a pin with a `path` to the newest commit on `ref` that changes `path`, so a commit to
 another package doesn't move it. `tine update` fails if the tip of `ref` has no directory at `path`. It reads
-a `path` on any other git pin in `tine.lock.json` the same way, but the tools that read those pins, such as
+a `path` on any other git pin in `tine.pins.json` the same way, but the tools that read those pins, such as
 `bin/tine` for the `tine` pin, still take the whole tree of the commit.
 
 When other files of the project name a packaging commit, such as a CI configuration, a

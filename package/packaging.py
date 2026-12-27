@@ -6,7 +6,7 @@
 """Check out the packaging commit that a source checkout pins.
 
 The pin is a JSON file in the checkout that maps each distro to a `repository`, a `ref`, a `commit` and
-an optional `path` of the packaging directory, like a git pin of tine.lock.json. Some forges refuse to
+an optional `path` of the packaging directory, like a git pin of tine.pins.json. Some forges refuse to
 serve a commit by its hash, so the driver fetches the ref and requires the commit to be on it.
 """
 

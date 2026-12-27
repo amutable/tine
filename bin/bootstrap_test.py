@@ -68,7 +68,7 @@ class TestBootstrap(unittest.TestCase):
 
     def pin(self, commit: str) -> None:
         spec = {"repository": str(self.origin), "ref": "main", "commit": commit}
-        (self.directory / "tine.lock.json").write_text(json.dumps({"tine": spec}))
+        (self.directory / "tine.pins.json").write_text(json.dumps({"tine": spec}))
 
     def run_bootstrap(self, *arguments: str) -> tuple[str, list[str]]:
         """Run the bootstrap and return the command and arguments it passes to `os.execv`."""
@@ -98,7 +98,7 @@ class TestBootstrap(unittest.TestCase):
         self.assertEqual(argv, [command, "buck", "build"])
 
     def test_it_runs_from_the_tine_directory_of_a_project(self) -> None:
-        # A project can keep bin/tine and tine.lock.json in its tine/ directory. Check that the
+        # A project can keep bin/tine and tine.pins.json in its tine/ directory. Check that the
         # bootstrap clones the pin into tine/tine/, and that a first run stages the clone in the
         # .buck directory of the project root.
         self.directory = self.project / "tine"
@@ -145,7 +145,7 @@ class TestBootstrap(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as stderr:
             self.run_bootstrap()
         self.assertEqual(self.head(), self.first)
-        self.assertIn(f"is at {self.first[:12]}, but tine.lock.json pins {second[:12]}", stderr.getvalue())
+        self.assertIn(f"is at {self.first[:12]}, but tine.pins.json pins {second[:12]}", stderr.getvalue())
 
     def test_it_leaves_uncommitted_changes_alone(self) -> None:
         self.run_bootstrap()
@@ -180,7 +180,7 @@ class TestBootstrap(unittest.TestCase):
         git("commit", "--quiet", "--allow-empty", "--message=fork", cwd=fork)
         commit = git("rev-parse", "HEAD", cwd=fork)
         spec = {"repository": str(fork), "ref": "main", "commit": commit}
-        (self.directory / "tine.lock.json").write_text(json.dumps({"tine": spec}))
+        (self.directory / "tine.pins.json").write_text(json.dumps({"tine": spec}))
         self.run_bootstrap()
         self.assertEqual(self.head(), commit)
 
@@ -196,7 +196,7 @@ class TestBootstrap(unittest.TestCase):
             command, _ = self.run_bootstrap()
         self.assertEqual(command, str(self.project / "tine" / "bin" / "tine"))
         self.assertEqual(self.head(), self.first)
-        self.assertIn(f"is at {self.first[:12]}, but tine.lock.json pins {second[:12]}", stderr.getvalue())
+        self.assertIn(f"is at {self.first[:12]}, but tine.pins.json pins {second[:12]}", stderr.getvalue())
         offline.rename(self.origin)
         self.run_bootstrap()
         self.assertEqual(self.head(), second)

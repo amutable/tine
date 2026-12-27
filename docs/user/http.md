@@ -7,20 +7,20 @@ SPDX-License-Identifier: MPL-2.0
 
 `http.file()` downloads a file for each CPU architecture that tine builds for, such as a disk image that
 a project builds on. `http.tool()` does the same for a prebuilt program (possibly shipped as an archive),
-and makes it runnable. The project's `tine.lock.json` pins every download by sha256 and size, and Buck
+and makes it runnable. The project's `tine.pins.json` pins every download by sha256 and size, and Buck
 checks the download against both. `tine update` updates the pins to the newest upstream release.
 
 ## Declaring a download
 
-Add an entry for the download to `tine.lock.json` at the root of the project, or to `tine/tine.lock.json`
-when `tine.toml` is in `tine/`. A `BUCK` file loads `tine/tine.lock.json` as `//tine:tine.lock.json`. The
-`ruff` entry in tine's own [`tine.lock.json`](../../tine.lock.json) pins a GitHub release.
+Add an entry for the download to `tine.pins.json` at the root of the project, or to `tine/tine.pins.json`
+when `tine.toml` is in `tine/`. A `BUCK` file loads `tine/tine.pins.json` as `//tine:tine.pins.json`. The
+`ruff` entry in tine's own [`tine.pins.json`](../../tine.pins.json) pins a GitHub release.
 
 Then load the entry in a `BUCK` file and declare the download. A file is the target's output, named
 `name`:
 
 ```starlark
-load("//:tine.lock.json", pins = "value")
+load("//:tine.pins.json", pins = "value")
 load("@tine//http:defs.bzl", "http")
 
 http.file(
@@ -51,7 +51,7 @@ http.tool(
   compares the numbers in each match and takes the highest. A prerelease such as `go1.28rc1` ranks by its
   numbers too, so write a pattern that matches only releases. A pin without `releases` stays on its release.
   See [Building with your own Go toolchain](go.md#building-with-your-own-go-toolchain) for an example.
-- `signing_keys` lists OpenPGP public key files, relative to `tine.lock.json`. This is for a pin whose `url`
+- `signing_keys` lists OpenPGP public key files, relative to `tine.pins.json`. This is for a pin whose `url`
   has `SHA256SUMS` and `SHA256SUMS.gpg` sidecar file. `tine update` then verifies that the signatures match
   one of the given public keys, and takes the artifact digest from `SHA256SUMS` instead of downloading the
   artifact itself. A newer release without these two files, such as a nightly whose build failed, is skipped
@@ -64,7 +64,7 @@ http.tool(
 
 ## The arguments
 
-- `spec` is the pin, as loaded from `tine.lock.json`.
+- `spec` is the pin, as loaded from `tine.pins.json`.
 - `executable = True` makes the file of `http.file()` executable.
 
 The arguments of `http.tool()` beyond `spec`:
@@ -82,7 +82,7 @@ The arguments of `http.tool()` beyond `spec`:
 
 ## Updating the pins
 
-Run `tine update` with the pins to update. It updates the `tine.lock.json` of the project that it runs in:
+Run `tine update` with the pins to update. It updates the `tine.pins.json` of the project that it runs in:
 
 ```sh
 tine update ruff
@@ -102,8 +102,8 @@ root:
 hook = "tools/update-hook"
 ```
 
-When `tine update` moves a pin in `tine.lock.json`, it runs the program in the project root after it writes
-`tine.lock.json`. The program reads a JSON object from stdin. Its `moved` key maps the name of each moved pin
+When `tine update` moves a pin in `tine.pins.json`, it runs the program in the project root after it writes
+`tine.pins.json`. The program reads a JSON object from stdin. Its `moved` key maps the name of each moved pin
 to its previous and new release, or commit for a git pin. A pin that only got new digests has the same
 release in both:
 
@@ -120,7 +120,7 @@ paths relative to the project root:
 
 `--commit` commits the files with the pins. A program that changed no file prints `{}`. When the program
 fails or prints anything other than such an object, `tine update` restores the previous pins in
-`tine.lock.json` and fails. The update workflow on GitHub only sees committed files, so tine refuses
+`tine.pins.json` and fails. The update workflow on GitHub only sees committed files, so tine refuses
 `[update]` in `tine.local.toml`.
 
 `tine update <group>` moves the pins of a group of `[update.groups]`, see [Pull requests for pin

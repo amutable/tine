@@ -13,7 +13,7 @@ load("@tine//git:defs.bzl", "git")
 load("@tine//go:defs.bzl", "go")
 load("@tine//http:defs.bzl", "http")
 load("@tine//image:defs.bzl", "image")
-load("//:tine.lock.json", _pins = "value")
+load("//:tine.pins.json", _pins = "value")
 
 # A checked-out project needs no build file of its own: the sources default to the directory named
 # after the target, and the go.mod in them marks the module root.

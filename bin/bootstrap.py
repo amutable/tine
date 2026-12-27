@@ -127,19 +127,19 @@ def follow(checkout: Path, pin: dict[str, str]) -> None:
             # git printed why it failed, for example when the machine is offline.
             pass
     print(
-        f"tine: {checkout} is at {head[:12]}, but tine.lock.json pins {pin['commit'][:12]}", file=sys.stderr
+        f"tine: {checkout} is at {head[:12]}, but tine.pins.json pins {pin['commit'][:12]}", file=sys.stderr
     )
 
 
 def main() -> None:
     # `__file__` can be a symlink. The project is the one that contains the file it points to.
     directory = Path(__file__).resolve().parent.parent
-    # A project can keep this script, tine.toml and tine.lock.json in its tine/ directory. The first
+    # A project can keep this script, tine.toml and tine.pins.json in its tine/ directory. The first
     # run stages its clone in `.buck` of the project root, the directory that contains `.buckconfig`.
     # `tine init` adds that `.buck` to `.gitignore`.
     root = directory if (directory / ".buckconfig").exists() else directory.parent
     checkout = directory / "tine"
-    pin = json.loads((directory / "tine.lock.json").read_text(encoding="utf-8"))["tine"]
+    pin = json.loads((directory / "tine.pins.json").read_text(encoding="utf-8"))["tine"]
     # `tine mount` creates an empty directory for a mount, and a rename replaces it.
     if not checkout.exists() or not any(checkout.iterdir()):
         clone(root, checkout, pin)
