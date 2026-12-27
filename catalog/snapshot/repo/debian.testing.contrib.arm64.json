@@ -3,15 +3,15 @@
     "files": [
       {
         "out": "dists/testing/InRelease",
-        "sha256": "9299fae26c9ef6e414214f3735f7ff3122112a33168f3ec0fd70b5748d1cf075",
+        "sha256": "2f23058c83758021999f401c4bc34a6f5a99485f74639801812436984eadd0d5",
         "size": 150773,
-        "url": "https://snapshot.debian.org/archive/debian/20261220T023645Z/dists/testing/InRelease"
+        "url": "https://snapshot.debian.org/archive/debian/20261227T023029Z/dists/testing/InRelease"
       },
       {
         "out": "dists/testing/contrib/binary-arm64/Packages.xz",
-        "sha256": "60bfa51c62ae987c5e5379d40aca4743f169dcb4f68d8b449f0ec8c66d740ddb",
-        "size": 51200,
-        "url": "https://snapshot.debian.org/archive/debian/20261220T023645Z/dists/testing/contrib/binary-arm64/by-hash/SHA256/60bfa51c62ae987c5e5379d40aca4743f169dcb4f68d8b449f0ec8c66d740ddb"
+        "sha256": "ef55aacf00e54cddb7ec3a8f7f2674c28f9dca6fa216e7827e26a03ce6d5f90c",
+        "size": 51396,
+        "url": "https://snapshot.debian.org/archive/debian/20261227T023029Z/dists/testing/contrib/binary-arm64/by-hash/SHA256/ef55aacf00e54cddb7ec3a8f7f2674c28f9dca6fa216e7827e26a03ce6d5f90c"
       }
     ],
     "inline": {}
