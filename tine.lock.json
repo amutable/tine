@@ -126,17 +126,17 @@
   },
   "seaweedfs": {
     "repository": "seaweedfs/seaweedfs",
-    "release": "4.58",
+    "release": "4.59",
     "platforms": {
       "arm64": {
         "artifact": "linux_arm64.tar.gz",
-        "sha256": "b9fc4cc129c76422b05bb78e3604c5e1df6c8ef3611f3a32e9d1f53762f94a1f",
-        "size": 47846736
+        "sha256": "671fec214cf7ffcd92be414524790d726f77676e874d12f7d0f58d504456bf08",
+        "size": 48106177
       },
       "x86_64": {
         "artifact": "linux_amd64.tar.gz",
-        "sha256": "3cb3b788cd8fee3405599af32ac06a47f19d9087b4beed57239befe765f2b7d7",
-        "size": 54313279
+        "sha256": "6d4d63ecde9772b34aea4a23d159179dab050ad5d0163d2718d619c88728d8ab",
+        "size": 54603496
       }
     }
   },
