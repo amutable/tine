@@ -16,7 +16,6 @@ repository instead (see build.py).
 
 import hashlib
 import json
-import shutil
 import tarfile
 import tempfile
 from pathlib import Path
@@ -51,10 +50,11 @@ def main(argv: list[str] | None = None) -> None:
         directory = archive_path.name.removesuffix(".crate")
         # Unpack beside the tree rather than into it: a published crate is expected to hold one
         # package, and only the directory it names may become one of cargo's sources.
-        with tempfile.TemporaryDirectory(prefix="cargo-vendor.") as scratch:
+        # On the same file system, so that moving the package does not copy it.
+        with tempfile.TemporaryDirectory(prefix="cargo-vendor.", dir=out.parent) as scratch:
             with tarfile.open(archive_path) as archive:
                 archive.extractall(scratch, filter="data")
-            shutil.copytree(Path(scratch) / directory, out / directory)
+            (Path(scratch) / directory).rename(out / directory)
         _write_checksums(out / directory, package=hashlib.sha256(archive_path.read_bytes()).hexdigest())
 
 
