@@ -321,8 +321,11 @@ class TestRenderLocalConfigBlock(RepositoryTestCase):
     def test_writes_every_component_it_has(self) -> None:
         commit = self.commit()
         git("tag", "v1.2.3", cwd=self.repo)
+        environment = {"HOME": "/home/test", "XDG_RUNTIME_DIR": "/run/user/1000"}
+        with unittest.mock.patch.dict(os.environ, environment):
+            lines = tine.render_local_config_block(self.repo, [])
         self.assertEqual(
-            tine.render_local_config_block(self.repo, []),
+            lines,
             [
                 tine.BLOCK_BEGIN,
                 tine.BLOCK_NOTE,
@@ -332,9 +335,21 @@ class TestRenderLocalConfigBlock(RepositoryTestCase):
                 "version-count = 0",
                 "version-height = 1",
                 f"version-commit = {commit}",
+                "home = /home/test",
+                "runtime-dir = /run/user/1000",
                 tine.BLOCK_END,
             ],
         )
+
+    def test_leaves_out_an_unset_runtime_directory(self) -> None:
+        # A session without a systemd user manager has no XDG_RUNTIME_DIR. Render the block without it
+        # and check that the block has no runtime-dir, so that `$(config tine.runtime-dir)` resolves to
+        # an empty string and a default derived from it stays unset.
+        with unittest.mock.patch.dict(os.environ, {"HOME": "/home/test"}):
+            os.environ.pop("XDG_RUNTIME_DIR", None)
+            lines = tine.render_local_config_block(scratch(self), [])
+        self.assertIn("home = /home/test", lines)
+        self.assertFalse([line for line in lines if line.startswith("runtime-dir")])
 
     def test_writes_the_components_of_tag_prefixes(self) -> None:
         self.commit()

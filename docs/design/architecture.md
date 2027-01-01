@@ -226,8 +226,8 @@ When the tine cell is the project root itself, it is a standalone checkout. Its 
 configuration and is not regenerated; put Buck overrides directly in that file rather than in TOML.
 
 The `.buckconfig.local` update only replaces tine's generated block, which contains project ignores,
-Git-derived image version components and, while mounts are declared, the dev targets. Text outside that
-block is preserved.
+Git-derived image version components, the home and runtime directories of the invoking user and, while
+mounts are declared, the dev targets. Text outside that block is preserved.
 Configured ignores are merged with VCS metadata exclusions and Git ignores; a project-owned
 `[project] ignore` in `.buckconfig.local` is rejected because it would replace the generated list.
 `[tine] dev` lists the project paths that `project.is_dev()` builds in dev mode. The block writes the
