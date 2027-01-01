@@ -193,6 +193,21 @@ The key is then `pkcs11:token=<token>;id=%02;type=private` and the certificate
 `pkcs11:token=<token>;id=%02;type=cert`. The private key is a private object, so `p11tool` only
 lists it with `--login`.
 
+Some keys require a login before every signature. The key in slot 9C of a YubiKey requires one by
+default, and `ykman piv keys info 9c` shows it as `PIN required for use: ALWAYS`. pkcs11-provider only
+reads the PIN from the key's URI for the first login, so the actions that sign with PKCS#11 keys use an
+OpenSSL configuration from tine instead of the configuration of the box. It points pkcs11-provider at the
+PIN file for every login.
+
+The provider reads that PIN file for every token. When the Secure Boot key and the expected-PCR key have
+different PIN files, the UKI action leaves the OpenSSL configuration out, so that no token gets the PIN of
+another token. A key that requires a login before every signature then fails to sign with:
+
+```
+Failed to query for PIN: Permission denied
+Failed to sign data: error:1400006B:UI routines::processing error
+```
+
 All paths are absolute and resolved by the invoker, not by tine.
 
 **Give the socket a directory of its own**, holding nothing else: a socket cannot be bind-mounted on its own,

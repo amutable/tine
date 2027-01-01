@@ -5,6 +5,7 @@
 
 load("@prelude//:rules.bzl", "constraint_setting", "constraint_value")
 load("//box:defs.bzl", "box")
+load("//distribution:defs.bzl", "distribution")
 load("//python:defs.bzl", "python")
 load(":image.bzl", "image_tools")
 load(":sign.bzl", "pkcs11_uris")
@@ -222,6 +223,87 @@ constraint_value(
     name = "no-signing-token-configured",
     constraint_setting = ":signing-configuration",
     visibility = ["PUBLIC"],
+)
+
+export_file(
+    name = "pkcs11-openssl.cnf",
+    visibility = ["PUBLIC"],
+)
+
+box.new(
+    name = "pkcs11-test.box",
+    packages = [
+        "bash",
+        "coreutils",
+        "findutils",
+        "opensc",
+        "openssl",
+        "pkcs11-provider",
+    ]
+    + distribution.select({
+        "arch": [
+            "p11-kit",
+            "softhsm",
+        ],
+        "debian": [
+            "p11-kit",
+            "p11-kit-modules",
+            "softhsm2",
+        ],
+        "fedora": [
+            "p11-kit-server",
+            "softhsm",
+        ],
+    }),
+    release = distribution.release_target("release"),
+)
+
+# pkcs11-provider doesn't read the PIN from a key's URI for the login that a key with
+# CKA_ALWAYS_AUTHENTICATE requires before every signature. Create a key with CKA_ALWAYS_AUTHENTICATE on a
+# SoftHSM token and serve the token over a p11-kit server socket, like a signing build does. Check that a
+# signature with a pin-source URI fails with the OpenSSL configuration of the box and succeeds with
+# pkcs11-openssl.cnf.
+box.sh_test(
+    name = "pkcs11-always-authenticate-test",
+    args = ["$(location :pkcs11-openssl.cnf)"],
+    box = ":pkcs11-test.box",
+    script = """
+set -euo pipefail
+config=$1
+work=$(mktemp -d)
+mkdir "$work/tokens"
+echo "directories.tokendir = $work/tokens" >"$work/softhsm2.conf"
+export SOFTHSM2_CONF=$work/softhsm2.conf
+module=$(find /usr/lib /usr/lib64 -name libsofthsm2.so -print -quit)
+
+softhsm2-util --init-token --free --label test --so-pin 12345678 --pin 123456 >/dev/null
+pkcs11-tool --module "$module" --token-label test --login --pin 123456 \
+    --keypairgen --key-type EC:prime256v1 --label key --id 01 --always-auth >/dev/null
+
+# SoftHSM crashes when pkcs11-provider unloads it at exit, so it runs in the p11-kit server instead of
+# in openssl.
+eval "$(p11-kit server --provider "$module" --name "$work/socket" "pkcs11:token=test")"
+trap 'p11-kit server --kill >/dev/null' EXIT
+export PKCS11_PROVIDER_MODULE=$(find /usr/lib /usr/lib64 -name p11-kit-client.so -print -quit)
+echo 123456 >"$work/pin"
+head -c 32 /dev/urandom >"$work/digest"
+sign=(openssl pkeyutl -sign -provider default -provider pkcs11
+    -inkey "pkcs11:token=test;object=key;type=private?pin-source=file:$work/pin"
+    -in "$work/digest" -out "$work/signature")
+
+# pkcs11-provider prompts for the PIN before the signature, and the test has no terminal to prompt on.
+if "${sign[@]}" </dev/null 2>/dev/null; then
+    echo "signing without pkcs11-openssl.cnf succeeded, pkcs11-provider reads the PIN from the URI now" >&2
+    exit 1
+fi
+
+# With pkcs11-openssl.cnf, pkcs11-provider reads the PIN for the login before the signature from the PIN
+# file.
+OPENSSL_CONF=$config TINE_PKCS11_PIN_FILE=$work/pin "${sign[@]}" </dev/null
+openssl pkey -provider default -provider pkcs11 -pubin -pubout \
+    -in "pkcs11:token=test;object=key;type=public" -out "$work/public.pem"
+openssl pkeyutl -verify -pubin -inkey "$work/public.pem" -in "$work/digest" -sigfile "$work/signature"
+""",
 )
 
 box.sh_test(

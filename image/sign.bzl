@@ -55,6 +55,10 @@ SigningKeyInfo = provider(
         # Separate because a key in a token whose certificate is a file is the combination
         # that lets an image carry the certificate it verifies against.
         "certificate_source": provider_field(str | None, default = None),
+        # Sandbox path of the file with the token PIN, None for a key that needs no PIN
+        "pin_file": provider_field(str | None, default = None),
+        # OpenSSL configuration that passes pin_file to pkcs11-provider, see merge_signing_access()
+        "pin_file_openssl_config": provider_field(Artifact | None, default = None),
         "private_key": provider_field(Artifact | str),
         "private_key_source": provider_field(str | None, default = None),
         # Host → r/o sandbox paths for external signing
@@ -97,7 +101,7 @@ VERITY_KEY_ATTR = attrs.option(
 SigningAccess = record(
     # What the sandbox running the signing tool must be given.
     ro_binds = field(dict[str, str]),
-    setenv = field(dict[str, str]),
+    setenv = field(dict[str, str | Artifact]),
     # True when any key lives outside the build graph; the action is then non-hermetic.
     external = field(bool),
 )
@@ -106,6 +110,7 @@ def merge_signing_access(keys: list[SigningKeyInfo | None]) -> SigningAccess:
     """Merge what one action's keys need from the host."""
     ro_binds = {}
     setenv = {}
+    pin_files = {}
     external = False
     for key in keys:
         if key == None:
@@ -122,6 +127,21 @@ def merge_signing_access(keys: list[SigningKeyInfo | None]) -> SigningAccess:
         # variable without naming a source would otherwise keep the action cacheable and remotable.
         external = external or key.private_key_source != None or key.certificate_source != None
         external = external or bool(key.ro_binds or key.setenv)
+        if key.pin_file != None:
+            pin_files[key.pin_file] = key.pin_file_openssl_config
+
+    # pkcs11-provider only reads the PIN from the key's URI for the first login. A key with
+    # CKA_ALWAYS_AUTHENTICATE, such as the key in slot 9C of a YubiKey, requires another login before
+    # every signature, and pkcs11-provider prompts for the PIN of that login. A build action has no
+    # terminal, so the signature fails. pkcs11-provider reads the PIN of that login from the file that its
+    # pkcs11-module-token-pin option names, and pkcs11-openssl.cnf sets that option to the PIN file.
+    # The option applies to every token. When the keys of one action have different PIN files, one PIN
+    # file would be tried on the token of another key, and every wrong PIN counts against the retry limit
+    # of that token. The action then runs without the option.
+    if len(pin_files) == 1:
+        pin_file, config = pin_files.items()[0]
+        setenv["OPENSSL_CONF"] = config
+        setenv["TINE_PKCS11_PIN_FILE"] = pin_file
     return SigningAccess(ro_binds = ro_binds, setenv = setenv, external = external)
 
 def external_signing_execution(signing_access: SigningAccess) -> dict[str, typing.Any]:
@@ -442,6 +462,8 @@ def _pkcs11_signing_key_impl(ctx: AnalysisContext) -> list[Provider]:
         # neither secret. RFC 7512 puts it in the query component, hence the '?'
         private_key = private_key_uri + "?pin-source=file:" + sandbox_pin,
         private_key_source = "provider:pkcs11",
+        pin_file = sandbox_pin,
+        pin_file_openssl_config = ctx.attrs._pin_file_openssl_config,
         ro_binds = {host_directory: _SIGNING_CONFIG_DIR + host_directory, pin_file: sandbox_pin},
         # pkcs11-provider loads p11-kit's proxy module, and every box configures p11-kit to load its
         # client module, see package/installer.py.
@@ -486,6 +508,7 @@ _pkcs11_signing_key = rule(
         "socket": attrs.option(attrs.string(), default = None, doc = "host path of the p11-kit server socket"),
         "token": attrs.option(attrs.string(), default = None, doc = "the token label"),
         "_box": attrs.exec_dep(providers = [box.Info], default = "tine//distribution:tools.box"),
+        "_pin_file_openssl_config": attrs.source(default = "tine//image:pkcs11-openssl.cnf"),
     },
     doc = """Address a key held by a PKCS#11 token reachable over a p11-kit server socket.
 
