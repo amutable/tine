@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Amutable GmbH <https://amutable.com/>
+# SPDX-License-Identifier: MPL-2.0
+
+# The OpenSSL configuration of the actions that sign with PKCS#11 keys. It replaces the configuration
+# of the box, see merge_signing_access() in sign.bzl.
+openssl_conf = openssl_init
+
+# OpenSSL reads a section named `default` as the section of the keys above the first section header,
+# so the section names end in `_sect`.
+[openssl_init]
+providers = providers_sect
+
+# A providers section stops OpenSSL from loading the default provider on its own.
+[providers_sect]
+default = default_sect
+pkcs11 = pkcs11_sect
+
+[default_sect]
+activate = 1
+
+# OpenSSL applies this section when systemd loads the pkcs11 provider by name.
+[pkcs11_sect]
+pkcs11-module-token-pin = file:$ENV::TINE_PKCS11_PIN_FILE

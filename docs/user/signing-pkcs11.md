@@ -160,7 +160,8 @@ What a section configures, and the two arguments a key takes beside it:
 - `<section>.pin-file`: host path to a file with the token PIN on its first line. It must be readable by
   the user running the build; it is bound read-only into the sandbox and referenced as `pin-source=` in
   the private key URI. There is no interactive alternative: a build action has no terminal to prompt on.
-- `<section>.socket`: host path of the `p11-kit server` socket.
+- `<section>.socket`: host path of the `p11-kit server` socket. Defaults to
+  `$XDG_RUNTIME_DIR/p11-kit/pkcs11`, where p11-kit's `p11-kit-server.socket` user unit listens.
 - `certificate`: an argument rather than an option, naming a PEM file in the build graph to use as the
   certificate, which leaves the token holding only the private key. Without it the certificate comes
   from the token as well, as `type=cert`. A certificate is a build input rather than host state, which
@@ -193,11 +194,35 @@ The key is then `pkcs11:token=<token>;id=%02;type=private` and the certificate
 `pkcs11:token=<token>;id=%02;type=cert`. The private key is a private object, so `p11tool` only
 lists it with `--login`.
 
-All paths are absolute and resolved by the invoker, not by tine.
+Some keys require a login before every signature. The key in slot 9C of a YubiKey requires one by
+default, and `ykman piv keys info 9c` shows it as `PIN required for use: ALWAYS`. pkcs11-provider only
+reads the PIN from the key's URI for the first login, so the actions that sign with PKCS#11 keys use an
+OpenSSL configuration from tine instead of the configuration of the box. It points pkcs11-provider at the
+PIN file for every login.
 
-**Give the socket a directory of its own**, holding nothing else: a socket cannot be bind-mounted on its own,
-so the sandbox gets the whole directory it sits in. `$XDG_RUNTIME_DIR/p11-kit/` is the tempting choice and
-the wrong one, since that is where other servers put their sockets too.
+The provider reads that PIN file for every token. When the Secure Boot key and the expected-PCR key have
+different PIN files, the UKI action leaves the OpenSSL configuration out, so that no token gets the PIN of
+another token. A key that requires a login before every signature then fails to sign with:
+
+```
+Failed to query for PIN: Permission denied
+Failed to sign data: error:1400006B:UI routines::processing error
+```
+
+All paths are absolute. `bin/tine` writes your home directory as `home` and `$XDG_RUNTIME_DIR` as
+`runtime-dir` into the `[tine]` section of `.buckconfig.local`, and Buck replaces `$(config tine.home)` and
+`$(config tine.runtime-dir)` in a value with them:
+
+```ini
+[secure-boot-signing]
+token = SecureBoot
+pin-file = $(config tine.home)/.config/signing-pin
+```
+
+A socket can't be bind-mounted on its own, so the sandbox gets the whole directory that contains it. The
+default socket is in `$XDG_RUNTIME_DIR/p11-kit/`, where other servers can put their sockets too, and the
+user unit serves every token that p11-kit knows. To limit what a build can reach, serve only the signing
+tokens from a socket in a directory of its own.
 
 Roles may share one key target or use separate ones, and a role without an assigned key is not signed.
 The Secure Boot and expected-PCR keys must agree on where their private keys come from, and on where
@@ -344,8 +369,10 @@ regenerated one is a different trust anchor.
 
 ## Serving the token
 
-Write the PIN to a file the build can read, make a directory for the socket, then start the server. All
-of it runs as the user invoking the build, since the sandbox adds no privilege.
+Write the PIN to a file the build can read. If p11-kit's `p11-kit-server.socket` user unit is enabled, the
+default socket serves the token already. Otherwise, or to serve only the signing tokens, make a directory
+for the socket and start a server. All of it runs as the user invoking the build, since the sandbox adds no
+privilege.
 
 ```sh
 # race-free creation of a 0600 file
@@ -363,8 +390,8 @@ socket path that gets passed to `-c signing.socket`.
 
 **Name the tokens.** One server can expose several tokens as shown above: specify them as additional
 `pkcs11:token=...` URI matches. A bare `pkcs11:` matches everything p11-kit knows, including unrelated
-tokens such as your SSH keys. The user units which the `p11-kit-server` package ships do exactly that, so
-serving a signing token through them requires `ExecStart` and `ListenStream` drop-ins.
+tokens such as your SSH keys. The user units which the `p11-kit-server` package ships serve `pkcs11:`, so a
+build that uses the default socket can reach every token.
 
 ## Checking/Debugging the socket before involving the build
 
