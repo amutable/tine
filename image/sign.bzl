@@ -368,9 +368,10 @@ def pkcs11_signing_key(
     """Declare a key held by a PKCS#11 token, addressed by one build configuration section.
 
     `<section>.token` names the token, `<section>.object` and `<section>.id` pick the key out of it, and
-    `<section>.pin-file` and `<section>.socket` reach it. Coordinates are host state, so they come
-    from configuration rather than from the graph. One section holds one key: a build signing
-    several roles gives each its own, so a role is configured, or left unconfigured, in one place.
+    `<section>.pin-file` and `<section>.socket` reach it. `<section>.socket` defaults to the socket of
+    p11-kit's user unit. Coordinates are host state, so they come from configuration rather than from the
+    graph. One section holds one key: a build signing several roles gives each its own, so a role is
+    configured, or left unconfigured, in one place.
 
     Without a token there is nothing here to sign with, so the key becomes a target no configuration
     can build: `//...` skips it, and only an image that actually reaches for it fails. It never
@@ -379,13 +380,16 @@ def pkcs11_signing_key(
     key an image signs with is the caller's to name.
     """
     token = read_config(section, "token")
+    # p11-kit's user unit p11-kit-server.socket listens on $XDG_RUNTIME_DIR/p11-kit/pkcs11. bin/tine
+    # writes XDG_RUNTIME_DIR as tine.runtime-dir, and leaves it out when the variable is unset.
+    runtime_dir = read_root_config("tine", "runtime-dir")
     _pkcs11_signing_key(
         name = name,
         id = read_config(section, "id"),
         object = read_config(section, "object"),
         pin_file = read_config(section, "pin-file"),
         section = section,
-        socket = read_config(section, "socket"),
+        socket = read_config(section, "socket") or (runtime_dir + "/p11-kit/pkcs11" if runtime_dir else None),
         token = token,
         # Added to the caller's own constraints rather than replacing them, and a `select()` among
         # them survives the concatenation.
